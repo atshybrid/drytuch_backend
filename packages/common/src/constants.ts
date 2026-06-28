@@ -1,0 +1,43 @@
+export const API_VERSION = 'v1';
+export const API_PREFIX = `api/${API_VERSION}`;
+
+export const HEADERS = {
+  TENANT_ID: 'x-tenant-id',
+  BUSINESS_UNIT_ID: 'x-business-unit-id',
+  BRANCH_ID: 'x-branch-id',
+  AUTHORIZATION: 'authorization',
+} as const;
+
+export const PLATFORM_ROLES = {
+  SUPER_ADMIN: 'SUPER_ADMIN',
+  SALES_MANAGER: 'SALES_MANAGER',
+  SALES_EXECUTIVE: 'SALES_EXECUTIVE',
+  SUPPORT_MANAGER: 'SUPPORT_MANAGER',
+  SUPPORT_EXECUTIVE: 'SUPPORT_EXECUTIVE',
+} as const;
+
+export const TENANT_ROLES = {
+  TENANT_ADMIN: 'TENANT_ADMIN',
+  BRANCH_MANAGER: 'BRANCH_MANAGER',
+  ACCOUNTANT: 'ACCOUNTANT',
+  PURCHASE_MANAGER: 'PURCHASE_MANAGER',
+  SALES_MANAGER: 'SALES_MANAGER',
+  SALESMAN: 'SALESMAN',
+  WAREHOUSE_MANAGER: 'WAREHOUSE_MANAGER',
+  WAREHOUSE_STAFF: 'WAREHOUSE_STAFF',
+  CASHIER: 'CASHIER',
+} as const;
+
+export const PLAN_FEATURES = {
+  USERS_LIMIT: 'users_limit',
+  BRANCHES_LIMIT: 'branches_limit',
+  WAREHOUSES_LIMIT: 'warehouses_limit',
+  OCR_CREDITS: 'ocr_credits',
+  AI_CREDITS: 'ai_credits',
+} as const;
+
+export const PAGINATION = {
+  DEFAULT_PAGE: 1,
+  DEFAULT_LIMIT: 20,
+  MAX_LIMIT: 100,
+} as const;

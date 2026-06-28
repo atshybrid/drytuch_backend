@@ -1,0 +1,37 @@
+{
+  "name": "@gumasta/database",
+  "version": "1.0.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist",
+    "db:generate": "dotenv -e ../../.env -- prisma generate",
+    "db:push": "dotenv -e ../../.env -- prisma db push --accept-data-loss",
+    "db:migrate-manual": "dotenv -e ../../.env -- sh -c 'psql \"$DATABASE_URL\" -f prisma/migrations/manual_industry_categories.sql'",
+    "db:migrate": "dotenv -e ../../.env -- prisma migrate dev",
+    "db:seed": "dotenv -e ../../.env -- ts-node prisma/seed.ts",
+    "db:seed-drytuch": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-drytuch.ts",
+    "db:seed-drytuch-fmcg": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-drytuch-fmcg.ts",
+    "db:seed-drytuch-store": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-drytuch-store.ts",
+    "db:seed-drytuch-dried-foods": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-drytuch-dried-foods.ts",
+    "db:studio": "dotenv -e ../../.env -- prisma studio"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.22.0"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^8.0.0",
+    "prisma": "^5.22.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.5.0",
+    "bcrypt": "^5.1.1",
+    "@types/bcrypt": "^5.0.2",
+    "@types/node": "^20.14.0"
+  },
+  "prisma": {
+    "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [".env"],
+  "globalEnv": ["DATABASE_URL", "NODE_ENV"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "dependsOn": ["^build"]
+    },
+    "clean": {
+      "cache": false
+    },
+    "db:generate": {
+      "cache": false
+    },
+    "db:push": {
+      "cache": false
+    },
+    "db:migrate": {
+      "cache": false
+    },
+    "db:migrate-manual": {
+      "cache": false
+    },
+    "db:seed": {
+      "cache": false
+    },
+    "db:seed-drytuch": {
+      "cache": false
+    },
+    "db:seed-drytuch-fmcg": {
+      "cache": false
+    },
+    "db:seed-drytuch-store": {
+      "cache": false
+    },
+    "db:seed-drytuch-dried-foods": {
+      "cache": false
+    }
+  }
+}

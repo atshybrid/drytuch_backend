@@ -1,0 +1,33 @@
+{
+  "name": "gumasta-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gumasta AI ERP - Enterprise Multi-Tenant AI ERP Platform",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md}\"",
+    "db:generate": "turbo run db:generate",
+    "db:push": "turbo run db:push",
+    "db:migrate-manual": "turbo run db:migrate-manual",
+    "db:migrate": "turbo run db:migrate",
+    "db:seed": "turbo run db:seed",
+    "db:seed-drytuch": "turbo run db:seed-drytuch",
+    "db:seed-drytuch-fmcg": "turbo run db:seed-drytuch-fmcg",
+    "db:seed-drytuch-store": "turbo run db:seed-drytuch-store",
+    "db:seed-drytuch-dried-foods": "turbo run db:seed-drytuch-dried-foods",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "prettier": "^3.3.0",
+    "turbo": "^2.3.0",
+    "typescript": "^5.5.0"
+  },
+  "packageManager": "pnpm@9.12.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

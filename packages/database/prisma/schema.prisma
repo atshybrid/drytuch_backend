@@ -1,0 +1,1554 @@
+// Gumasta AI ERP - Foundation Prisma Schema
+// Multi-schema PostgreSQL design for enterprise scalability
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["identity", "subscription", "master", "catalog", "crm", "audit", "inventory", "sales", "purchase", "ecommerce"]
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum EntityStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING
+
+  @@schema("identity")
+}
+
+enum UserType {
+  PLATFORM
+  TENANT
+
+  @@schema("identity")
+}
+
+enum PlanTier {
+  STARTER
+  PROFESSIONAL
+  ENTERPRISE
+
+  @@schema("subscription")
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  SUSPENDED
+
+  @@schema("subscription")
+}
+
+enum IndustryFieldType {
+  TEXT
+  NUMBER
+  DECIMAL
+  DATE
+  BOOLEAN
+  SELECT
+
+  @@schema("master")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  EXPORT
+  IMPORT
+
+  @@schema("audit")
+}
+
+enum UomType {
+  WEIGHT
+  VOLUME
+  COUNT
+  LENGTH
+  AREA
+
+  @@schema("master")
+}
+
+enum ProductApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+
+  @@schema("catalog")
+}
+
+enum StockEntryType {
+  OPENING
+  PURCHASE
+  SALE
+  ADJUSTMENT
+  TRANSFER_IN
+  TRANSFER_OUT
+
+  @@schema("inventory")
+}
+
+enum SalesInvoiceSource {
+  VOICE
+  BARCODE
+  MANUAL
+
+  @@schema("sales")
+}
+
+enum PurchaseSource {
+  AI_SCAN
+  MANUAL
+  VOICE
+
+  @@schema("purchase")
+}
+
+enum StoreOrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+
+  @@schema("ecommerce")
+}
+
+enum StorePaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+
+  @@schema("ecommerce")
+}
+
+enum TradeDocumentStatus {
+  CONFIRMED
+  CANCELLED
+
+  @@schema("sales")
+}
+
+enum PurchaseDocumentStatus {
+  CONFIRMED
+  CANCELLED
+
+  @@schema("purchase")
+}
+
+enum RegistrationType {
+  REGISTERED
+  UNREGISTERED
+  COMPOSITION
+  SEZ
+  EXPORT
+
+  @@schema("crm")
+}
+
+enum BusinessType {
+  B2B
+  B2C
+  DISTRIBUTOR
+  DEALER
+  RETAILER
+  WHOLESALER
+  MANUFACTURER
+  SERVICE_PROVIDER
+  TRANSPORTER
+  EMPLOYEE
+  AGENT
+
+  @@schema("crm")
+}
+
+enum PartnerRole {
+  CUSTOMER
+  VENDOR
+  TRANSPORTER
+  AGENT
+  EMPLOYEE
+  CUSTOMER_VENDOR
+
+  @@schema("crm")
+}
+
+enum AddressType {
+  BILLING
+  SHIPPING
+  OFFICE
+  WAREHOUSE
+
+  @@schema("crm")
+}
+
+enum CustomerClass {
+  A
+  B
+  C
+  D
+
+  @@schema("crm")
+}
+
+enum CustomerStatus {
+  LEAD
+  PROSPECT
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  BLACKLISTED
+
+  @@schema("crm")
+}
+
+// ============================================================================
+// IDENTITY SCHEMA - Tenant Hierarchy
+// ============================================================================
+
+model Tenant {
+  id             String       @id @default(uuid()) @db.Uuid
+  industryId     String       @map("industry_id") @db.Uuid
+  businessName   String       @map("business_name") @db.VarChar(255)
+  gstin          String?      @db.VarChar(15)
+  pan            String?      @db.VarChar(10)
+  mobile         String       @db.VarChar(15)
+  email          String       @db.VarChar(255)
+  subscriptionId String?      @map("subscription_id") @db.Uuid
+  status         EntityStatus @default(PENDING)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdBy      String?      @map("created_by") @db.Uuid
+  updatedBy      String?      @map("updated_by") @db.Uuid
+
+  industry       Industry        @relation(fields: [industryId], references: [id])
+  subscription   Subscription?   @relation(fields: [subscriptionId], references: [id])
+  businessUnits  BusinessUnit[]
+  branches       Branch[]
+  warehouses     Warehouse[]
+  users          User[]
+  roles          Role[]
+  subscriptions  Subscription[]  @relation("TenantSubscriptions")
+
+  @@index([industryId])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("tenants")
+  @@schema("identity")
+}
+
+model BusinessUnit {
+  id        String       @id @default(uuid()) @db.Uuid
+  tenantId  String       @map("tenant_id") @db.Uuid
+  name      String       @db.VarChar(255)
+  code      String       @db.VarChar(50)
+  status    EntityStatus @default(ACTIVE)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+  deletedAt DateTime?    @map("deleted_at")
+  createdBy String?      @map("created_by") @db.Uuid
+  updatedBy String?      @map("updated_by") @db.Uuid
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  branches   Branch[]
+  warehouses Warehouse[]
+  users      User[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@index([deletedAt])
+  @@map("business_units")
+  @@schema("identity")
+}
+
+model Branch {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  businessUnitId String       @map("business_unit_id") @db.Uuid
+  name           String       @db.VarChar(255)
+  code           String       @db.VarChar(50)
+  address        String?      @db.Text
+  city           String?      @db.VarChar(100)
+  state          String?      @db.VarChar(100)
+  pincode        String?      @db.VarChar(10)
+  status         EntityStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdBy      String?      @map("created_by") @db.Uuid
+  updatedBy      String?      @map("updated_by") @db.Uuid
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  businessUnit BusinessUnit @relation(fields: [businessUnitId], references: [id])
+  warehouses   Warehouse[]
+  users        User[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@index([businessUnitId])
+  @@index([deletedAt])
+  @@map("branches")
+  @@schema("identity")
+}
+
+model Warehouse {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  businessUnitId String       @map("business_unit_id") @db.Uuid
+  branchId       String       @map("branch_id") @db.Uuid
+  name           String       @db.VarChar(255)
+  code           String       @db.VarChar(50)
+  address        String?      @db.Text
+  status         EntityStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdBy      String?      @map("created_by") @db.Uuid
+  updatedBy      String?      @map("updated_by") @db.Uuid
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  businessUnit BusinessUnit @relation(fields: [businessUnitId], references: [id])
+  branch       Branch       @relation(fields: [branchId], references: [id])
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@index([businessUnitId])
+  @@index([branchId])
+  @@index([deletedAt])
+  @@map("warehouses")
+  @@schema("identity")
+}
+
+// ============================================================================
+// IDENTITY SCHEMA - Users & RBAC
+// ============================================================================
+
+model User {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String?      @map("tenant_id") @db.Uuid
+  businessUnitId String?      @map("business_unit_id") @db.Uuid
+  branchId       String?      @map("branch_id") @db.Uuid
+  email          String       @unique @db.VarChar(255)
+  mobile         String?      @unique @db.VarChar(15)
+  passwordHash   String       @map("password_hash") @db.VarChar(255)
+  mpinHash       String?      @map("mpin_hash") @db.VarChar(255)
+  firstName      String       @map("first_name") @db.VarChar(100)
+  lastName       String       @map("last_name") @db.VarChar(100)
+  userType       UserType     @default(TENANT) @map("user_type")
+  status         EntityStatus @default(ACTIVE)
+  lastLoginAt    DateTime?    @map("last_login_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdBy      String?      @map("created_by") @db.Uuid
+  updatedBy      String?      @map("updated_by") @db.Uuid
+
+  tenant       Tenant?       @relation(fields: [tenantId], references: [id])
+  businessUnit BusinessUnit? @relation(fields: [businessUnitId], references: [id])
+  branch       Branch?       @relation(fields: [branchId], references: [id])
+  userRoles    UserRole[]
+  refreshTokens RefreshToken[]
+
+  @@index([tenantId])
+  @@index([email])
+  @@index([deletedAt])
+  @@map("users")
+  @@schema("identity")
+}
+
+model Role {
+  id          String       @id @default(uuid()) @db.Uuid
+  tenantId    String?      @map("tenant_id") @db.Uuid
+  name        String       @db.VarChar(100)
+  code        String       @db.VarChar(50)
+  description String?      @db.Text
+  isSystem    Boolean      @default(false) @map("is_system")
+  status      EntityStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  deletedAt   DateTime?    @map("deleted_at")
+  createdBy   String?      @map("created_by") @db.Uuid
+  updatedBy   String?      @map("updated_by") @db.Uuid
+
+  tenant          Tenant?          @relation(fields: [tenantId], references: [id])
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@index([deletedAt])
+  @@map("roles")
+  @@schema("identity")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(100)
+  name        String   @db.VarChar(150)
+  module      String   @db.VarChar(50)
+  description String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  rolePermissions RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+  @@schema("identity")
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  createdBy String?  @map("created_by") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("user_roles")
+  @@schema("identity")
+}
+
+model RolePermission {
+  id           String   @id @default(uuid()) @db.Uuid
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  createdBy    String?  @map("created_by") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+  @@map("role_permissions")
+  @@schema("identity")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  token     String   @unique @db.VarChar(500)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+  @@schema("identity")
+}
+
+// ============================================================================
+// SUBSCRIPTION SCHEMA
+// ============================================================================
+
+model Plan {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String       @db.VarChar(100)
+  code        String       @unique @db.VarChar(50)
+  tier        PlanTier
+  description String?      @db.Text
+  price       Decimal      @db.Decimal(12, 2)
+  currency    String       @default("INR") @db.VarChar(3)
+  status      EntityStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  deletedAt   DateTime?    @map("deleted_at")
+  createdBy   String?      @map("created_by") @db.Uuid
+  updatedBy   String?      @map("updated_by") @db.Uuid
+
+  features      PlanFeature[]
+  subscriptions Subscription[]
+
+  @@index([tier])
+  @@index([deletedAt])
+  @@map("plans")
+  @@schema("subscription")
+}
+
+model PlanFeature {
+  id        String   @id @default(uuid()) @db.Uuid
+  planId    String   @map("plan_id") @db.Uuid
+  feature   String   @db.VarChar(100)
+  value     String   @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, feature])
+  @@index([planId])
+  @@map("plan_features")
+  @@schema("subscription")
+}
+
+model Subscription {
+  id        String             @id @default(uuid()) @db.Uuid
+  tenantId  String             @map("tenant_id") @db.Uuid
+  planId    String             @map("plan_id") @db.Uuid
+  status    SubscriptionStatus @default(TRIAL)
+  startDate DateTime           @map("start_date")
+  endDate   DateTime?          @map("end_date")
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+  deletedAt DateTime?          @map("deleted_at")
+  createdBy String?            @map("created_by") @db.Uuid
+  updatedBy String?            @map("updated_by") @db.Uuid
+
+  tenant  Tenant   @relation("TenantSubscriptions", fields: [tenantId], references: [id])
+  plan    Plan     @relation(fields: [planId], references: [id])
+  tenants Tenant[]
+
+  @@index([tenantId])
+  @@index([planId])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("subscriptions")
+  @@schema("subscription")
+}
+
+// ============================================================================
+// MASTER SCHEMA - Industry Engine
+// ============================================================================
+
+model Industry {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String       @db.VarChar(150)
+  code        String       @unique @db.VarChar(50)
+  description String?      @db.Text
+  status      EntityStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  deletedAt   DateTime?    @map("deleted_at")
+  createdBy   String?      @map("created_by") @db.Uuid
+  updatedBy   String?      @map("updated_by") @db.Uuid
+
+  tenants        Tenant[]
+  industryFields IndustryField[]
+  industryModules IndustryModule[]
+  globalProducts GlobalProduct[]
+  categories     Category[]
+
+  @@index([code])
+  @@index([deletedAt])
+  @@map("industries")
+  @@schema("master")
+}
+
+model IndustryField {
+  id         String            @id @default(uuid()) @db.Uuid
+  industryId String            @map("industry_id") @db.Uuid
+  name       String            @db.VarChar(100)
+  code       String            @db.VarChar(50)
+  fieldType  IndustryFieldType @map("field_type")
+  options    Json?             @db.JsonB
+  isRequired Boolean           @default(false) @map("is_required")
+  sortOrder  Int               @default(0) @map("sort_order")
+  status     EntityStatus      @default(ACTIVE)
+  createdAt  DateTime          @default(now()) @map("created_at")
+  updatedAt  DateTime          @updatedAt @map("updated_at")
+  deletedAt  DateTime?         @map("deleted_at")
+  createdBy  String?           @map("created_by") @db.Uuid
+  updatedBy  String?           @map("updated_by") @db.Uuid
+
+  industry Industry @relation(fields: [industryId], references: [id], onDelete: Cascade)
+
+  @@unique([industryId, code])
+  @@index([industryId])
+  @@index([deletedAt])
+  @@map("industry_fields")
+  @@schema("master")
+}
+
+model IndustryModule {
+  id         String       @id @default(uuid()) @db.Uuid
+  industryId String       @map("industry_id") @db.Uuid
+  moduleCode String       @map("module_code") @db.VarChar(50)
+  isEnabled  Boolean      @default(true) @map("is_enabled")
+  config     Json?        @db.JsonB
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+  deletedAt  DateTime?    @map("deleted_at")
+  createdBy  String?      @map("created_by") @db.Uuid
+  updatedBy  String?      @map("updated_by") @db.Uuid
+
+  industry Industry @relation(fields: [industryId], references: [id], onDelete: Cascade)
+
+  @@unique([industryId, moduleCode])
+  @@index([industryId])
+  @@index([deletedAt])
+  @@map("industry_modules")
+  @@schema("master")
+}
+
+// ============================================================================
+// MASTER SCHEMA - Global Masters (Phase 2)
+// ============================================================================
+
+model Brand {
+  id          String    @id @default(uuid()) @db.Uuid
+  code        String    @unique @db.VarChar(50)
+  name        String    @db.VarChar(255)
+  description String?   @db.Text
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedBy   String?   @map("updated_by") @db.Uuid
+
+  globalProducts GlobalProduct[]
+  tenantProducts TenantProduct[]
+
+  @@index([name])
+  @@index([isActive])
+  @@index([deletedAt])
+  @@map("brands")
+  @@schema("master")
+}
+
+model Category {
+  id          String    @id @default(uuid()) @db.Uuid
+  industryId  String    @map("industry_id") @db.Uuid
+  parentId    String?   @map("parent_id") @db.Uuid
+  code        String    @db.VarChar(50)
+  name        String    @db.VarChar(255)
+  description String?   @db.Text
+  level       Int       @default(0)
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedBy   String?   @map("updated_by") @db.Uuid
+
+  industry       Industry        @relation(fields: [industryId], references: [id])
+  parent         Category?       @relation("CategoryTree", fields: [parentId], references: [id])
+  children       Category[]      @relation("CategoryTree")
+  attributeFields CategoryAttributeField[]
+  globalProducts GlobalProduct[]
+  tenantProducts TenantProduct[]
+
+  @@unique([industryId, code])
+  @@index([industryId])
+  @@index([parentId])
+  @@index([level])
+  @@index([name])
+  @@index([deletedAt])
+  @@map("categories")
+  @@schema("master")
+}
+
+model CategoryAttributeField {
+  id         String            @id @default(uuid()) @db.Uuid
+  categoryId String            @map("category_id") @db.Uuid
+  code       String            @db.VarChar(50)
+  name       String            @db.VarChar(100)
+  fieldType  IndustryFieldType @map("field_type")
+  options    Json?             @db.JsonB
+  isRequired Boolean           @default(false) @map("is_required")
+  sortOrder  Int               @default(0) @map("sort_order")
+  status     EntityStatus      @default(ACTIVE)
+  createdAt  DateTime          @default(now()) @map("created_at")
+  updatedAt  DateTime          @updatedAt @map("updated_at")
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, code])
+  @@index([categoryId])
+  @@map("category_attribute_fields")
+  @@schema("master")
+}
+
+model UnitOfMeasure {
+  id        String    @id @default(uuid()) @db.Uuid
+  code      String    @unique @db.VarChar(20)
+  name      String    @db.VarChar(100)
+  symbol    String    @db.VarChar(20)
+  type      UomType
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+  createdBy String?   @map("created_by") @db.Uuid
+  updatedBy String?   @map("updated_by") @db.Uuid
+
+  conversionsFrom UomConversion[]      @relation("FromUom")
+  conversionsTo   UomConversion[]      @relation("ToUom")
+  productVariants       GlobalProductVariant[]       @relation("VariantBaseUom")
+  cartonProductVariants GlobalProductVariant[]       @relation("VariantCartonUom")
+  tenantProductVariants TenantProductVariant[]       @relation("TenantVariantBaseUom")
+  tenantCartonVariants  TenantProductVariant[]       @relation("TenantVariantCartonUom")
+
+  @@index([type])
+  @@index([deletedAt])
+  @@map("unit_of_measures")
+  @@schema("master")
+}
+
+model UomConversion {
+  id        String   @id @default(uuid()) @db.Uuid
+  fromUomId String   @map("from_uom_id") @db.Uuid
+  toUomId   String   @map("to_uom_id") @db.Uuid
+  factor    Decimal  @db.Decimal(18, 6)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  createdBy String?  @map("created_by") @db.Uuid
+
+  fromUom UnitOfMeasure @relation("FromUom", fields: [fromUomId], references: [id])
+  toUom   UnitOfMeasure @relation("ToUom", fields: [toUomId], references: [id])
+
+  @@unique([fromUomId, toUomId])
+  @@index([fromUomId])
+  @@index([toUomId])
+  @@map("uom_conversions")
+  @@schema("master")
+}
+
+model GstRate {
+  id          String    @id @default(uuid()) @db.Uuid
+  code        String    @unique @db.VarChar(20)
+  percentage  Decimal   @db.Decimal(5, 2)
+  description String?   @db.VarChar(255)
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedBy   String?   @map("updated_by") @db.Uuid
+
+  hsnCodes       HsnCode[]
+  globalProducts GlobalProduct[]
+  tenantProducts TenantProduct[]
+
+  @@index([percentage])
+  @@index([deletedAt])
+  @@map("gst_rates")
+  @@schema("master")
+}
+
+model HsnCode {
+  id          String    @id @default(uuid()) @db.Uuid
+  code        String    @unique @db.VarChar(20)
+  description String    @db.Text
+  gstRateId   String    @map("gst_rate_id") @db.Uuid
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedBy   String?   @map("updated_by") @db.Uuid
+
+  gstRate        GstRate         @relation(fields: [gstRateId], references: [id])
+  globalProducts GlobalProduct[]
+  tenantProducts TenantProduct[]
+
+  @@index([gstRateId])
+  @@index([deletedAt])
+  @@map("hsn_codes")
+  @@schema("master")
+}
+
+// ============================================================================
+// CATALOG SCHEMA - Global Product Catalog (Phase 2)
+// ============================================================================
+
+model GlobalProduct {
+  id             String                @id @default(uuid()) @db.Uuid
+  code           String                @unique @db.VarChar(50)
+  name           String                @db.VarChar(255)
+  slug           String                @unique @db.VarChar(255)
+  brandId        String                @map("brand_id") @db.Uuid
+  categoryId     String                @map("category_id") @db.Uuid
+  hsnId          String?               @map("hsn_id") @db.Uuid
+  gstRateId      String                @map("gst_rate_id") @db.Uuid
+  description    String?               @db.Text
+  imageUrl       String?               @map("image_url") @db.VarChar(500)
+  isApproved     Boolean               @default(false) @map("is_approved")
+  approvalStatus ProductApprovalStatus @default(PENDING) @map("approval_status")
+  approvedBy     String?               @map("approved_by") @db.Uuid
+  approvedAt     DateTime?             @map("approved_at")
+  rejectedReason String?               @map("rejected_reason") @db.Text
+  isActive       Boolean               @default(true) @map("is_active")
+  // Future AI support — vector store / OCR / duplicate detection hooks
+  searchKeywords Json?                 @map("search_keywords") @db.JsonB
+  embeddingRef   String?               @map("embedding_ref") @db.VarChar(100)
+  duplicateHash  String?               @map("duplicate_hash") @db.VarChar(64)
+  submittedBy    String?               @map("submitted_by") @db.Uuid
+  tenantId       String?               @map("tenant_id") @db.Uuid
+  industryId     String?               @map("industry_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @updatedAt @map("updated_at")
+  deletedAt      DateTime?             @map("deleted_at")
+  createdBy      String?               @map("created_by") @db.Uuid
+  updatedBy      String?               @map("updated_by") @db.Uuid
+
+  brand    Brand                  @relation(fields: [brandId], references: [id])
+  category Category               @relation(fields: [categoryId], references: [id])
+  hsn      HsnCode?               @relation(fields: [hsnId], references: [id])
+  gstRate  GstRate                @relation(fields: [gstRateId], references: [id])
+  industry Industry?              @relation(fields: [industryId], references: [id])
+  aliases  GlobalProductAlias[]
+  variants       GlobalProductVariant[]
+  images         GlobalProductImage[]
+  tenantProducts TenantProduct[]
+
+  @@index([name])
+  @@index([slug])
+  @@index([brandId])
+  @@index([categoryId])
+  @@index([industryId])
+  @@index([approvalStatus])
+  @@index([duplicateHash])
+  @@index([deletedAt])
+  @@map("global_products")
+  @@schema("catalog")
+}
+
+model GlobalProductAlias {
+  id              String   @id @default(uuid()) @db.Uuid
+  globalProductId String   @map("global_product_id") @db.Uuid
+  alias           String   @db.VarChar(255)
+  normalizedAlias String   @map("normalized_alias") @db.VarChar(255)
+  language        String?  @db.VarChar(10)
+  createdAt       DateTime @default(now()) @map("created_at")
+  createdBy       String?  @map("created_by") @db.Uuid
+
+  globalProduct GlobalProduct @relation(fields: [globalProductId], references: [id], onDelete: Cascade)
+
+  @@unique([globalProductId, alias])
+  @@index([normalizedAlias])
+  @@index([globalProductId])
+  @@map("global_product_aliases")
+  @@schema("catalog")
+}
+
+model GlobalProductVariant {
+  id              String    @id @default(uuid()) @db.Uuid
+  globalProductId String    @map("global_product_id") @db.Uuid
+  variantName     String    @map("variant_name") @db.VarChar(100)
+  sku             String?   @unique @db.VarChar(50)
+  barcode         String?   @unique @db.VarChar(50)
+  cartonBarcode   String?   @map("carton_barcode") @db.VarChar(50)
+  baseUomId       String    @map("base_uom_id") @db.Uuid
+  cartonUomId     String?   @map("carton_uom_id") @db.Uuid
+  netQuantity     Decimal   @map("net_quantity") @db.Decimal(12, 4)
+  unitsPerCarton  Decimal?  @map("units_per_carton") @db.Decimal(12, 4)
+  weight          Decimal?  @db.Decimal(12, 4)
+  dimensions      Json?     @db.JsonB
+  isActive        Boolean   @default(true) @map("is_active")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+  createdBy       String?   @map("created_by") @db.Uuid
+  updatedBy       String?   @map("updated_by") @db.Uuid
+
+  globalProduct GlobalProduct    @relation(fields: [globalProductId], references: [id], onDelete: Cascade)
+  baseUom       UnitOfMeasure    @relation("VariantBaseUom", fields: [baseUomId], references: [id])
+  cartonUom     UnitOfMeasure?   @relation("VariantCartonUom", fields: [cartonUomId], references: [id])
+  tenantVariants TenantProductVariant[]
+
+  @@index([globalProductId])
+  @@index([variantName])
+  @@index([barcode])
+  @@index([cartonBarcode])
+  @@index([deletedAt])
+  @@map("global_product_variants")
+  @@schema("catalog")
+}
+
+// ============================================================================
+// CATALOG SCHEMA - Tenant Product Catalog (Phase 6)
+// ============================================================================
+
+model TenantProduct {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  globalProductId String?   @map("global_product_id") @db.Uuid
+  code            String    @db.VarChar(50)
+  name            String    @db.VarChar(255)
+  brandId         String?   @map("brand_id") @db.Uuid
+  categoryId      String?   @map("category_id") @db.Uuid
+  hsnId           String?   @map("hsn_id") @db.Uuid
+  gstRateId       String?   @map("gst_rate_id") @db.Uuid
+  description     String?   @db.Text
+  imageUrl        String?   @map("image_url") @db.VarChar(500)
+  attributes      Json?     @db.JsonB
+  searchAliases   String[]  @default([]) @map("search_aliases")
+  isActive        Boolean   @default(true) @map("is_active")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+  createdBy       String?   @map("created_by") @db.Uuid
+  updatedBy       String?   @map("updated_by") @db.Uuid
+
+  globalProduct GlobalProduct?         @relation(fields: [globalProductId], references: [id])
+  brand         Brand?                 @relation(fields: [brandId], references: [id])
+  category      Category?              @relation(fields: [categoryId], references: [id])
+  hsn           HsnCode?               @relation(fields: [hsnId], references: [id])
+  gstRate       GstRate?               @relation(fields: [gstRateId], references: [id])
+  variants      TenantProductVariant[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@index([globalProductId])
+  @@index([deletedAt])
+  @@map("tenant_products")
+  @@schema("catalog")
+}
+
+model TenantProductVariant {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  tenantProductId  String    @map("tenant_product_id") @db.Uuid
+  globalVariantId  String?   @map("global_variant_id") @db.Uuid
+  variantName      String    @map("variant_name") @db.VarChar(100)
+  sku              String?   @db.VarChar(50)
+  barcode          String?   @db.VarChar(50)
+  cartonBarcode    String?   @map("carton_barcode") @db.VarChar(50)
+  baseUomId        String    @map("base_uom_id") @db.Uuid
+  cartonUomId      String?   @map("carton_uom_id") @db.Uuid
+  netQuantity      Decimal   @map("net_quantity") @db.Decimal(12, 4)
+  unitsPerCarton   Decimal?  @map("units_per_carton") @db.Decimal(12, 4)
+  mrp              Decimal?  @db.Decimal(12, 2)
+  sellingPrice     Decimal?  @map("selling_price") @db.Decimal(12, 2)
+  isActive         Boolean   @default(true) @map("is_active")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+  createdBy        String?   @map("created_by") @db.Uuid
+  updatedBy        String?   @map("updated_by") @db.Uuid
+
+  tenantProduct  TenantProduct         @relation(fields: [tenantProductId], references: [id], onDelete: Cascade)
+  globalVariant  GlobalProductVariant? @relation(fields: [globalVariantId], references: [id])
+  baseUom        UnitOfMeasure         @relation("TenantVariantBaseUom", fields: [baseUomId], references: [id])
+  cartonUom      UnitOfMeasure?        @relation("TenantVariantCartonUom", fields: [cartonUomId], references: [id])
+  stockBalances  StockBalance[]
+  stockLedger    StockLedgerEntry[]
+
+  @@unique([tenantProductId, sku])
+  @@unique([tenantId, barcode])
+  @@unique([tenantId, cartonBarcode])
+  @@index([tenantProductId])
+  @@index([globalVariantId])
+  @@index([barcode])
+  @@index([cartonBarcode])
+  @@index([deletedAt])
+  @@map("tenant_product_variants")
+  @@schema("catalog")
+}
+
+// ============================================================================
+// INVENTORY SCHEMA - Stock (Phase 6)
+// ============================================================================
+
+model StockBalance {
+  id                     String   @id @default(uuid()) @db.Uuid
+  tenantId               String   @map("tenant_id") @db.Uuid
+  warehouseId            String   @map("warehouse_id") @db.Uuid
+  tenantProductVariantId String   @map("tenant_product_variant_id") @db.Uuid
+  quantityOnHand         Decimal  @map("quantity_on_hand") @db.Decimal(14, 4)
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  tenantProductVariant TenantProductVariant @relation(fields: [tenantProductVariantId], references: [id])
+
+  @@unique([tenantId, warehouseId, tenantProductVariantId])
+  @@index([tenantId])
+  @@index([warehouseId])
+  @@map("stock_balances")
+  @@schema("inventory")
+}
+
+model StockLedgerEntry {
+  id                     String         @id @default(uuid()) @db.Uuid
+  tenantId               String         @map("tenant_id") @db.Uuid
+  warehouseId            String         @map("warehouse_id") @db.Uuid
+  tenantProductVariantId String         @map("tenant_product_variant_id") @db.Uuid
+  entryType              StockEntryType @map("entry_type")
+  entryDate              DateTime       @map("entry_date") @db.Date
+  quantityIn             Decimal        @default(0) @map("quantity_in") @db.Decimal(14, 4)
+  quantityOut            Decimal        @default(0) @map("quantity_out") @db.Decimal(14, 4)
+  balanceAfter           Decimal        @map("balance_after") @db.Decimal(14, 4)
+  unitCost               Decimal?       @map("unit_cost") @db.Decimal(12, 4)
+  notes                  String?        @db.Text
+  createdAt              DateTime       @default(now()) @map("created_at")
+  createdBy              String?        @map("created_by") @db.Uuid
+
+  tenantProductVariant TenantProductVariant @relation(fields: [tenantProductVariantId], references: [id])
+
+  @@index([tenantId, warehouseId, tenantProductVariantId])
+  @@index([entryDate])
+  @@index([entryType])
+  @@map("stock_ledger_entries")
+  @@schema("inventory")
+}
+
+// ============================================================================
+// SALES SCHEMA (Phase 6)
+// ============================================================================
+
+model SalesInvoice {
+  id           String             @id @default(uuid()) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  branchId     String?            @map("branch_id") @db.Uuid
+  warehouseId  String             @map("warehouse_id") @db.Uuid
+  invoiceNo    String             @map("invoice_no") @db.VarChar(50)
+  invoiceDate  DateTime           @map("invoice_date") @db.Date
+  customerId   String?            @map("customer_id") @db.Uuid
+  customerName String?            @map("customer_name") @db.VarChar(255)
+  source       SalesInvoiceSource
+  draftRef     String?            @map("draft_ref") @db.VarChar(100)
+  subtotal     Decimal            @db.Decimal(14, 2)
+  taxAmount    Decimal            @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  grandTotal   Decimal            @map("grand_total") @db.Decimal(14, 2)
+  status       TradeDocumentStatus @default(CONFIRMED)
+  notes        String?            @db.Text
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+  createdBy    String?            @map("created_by") @db.Uuid
+
+  lines SalesInvoiceLine[]
+
+  @@unique([tenantId, invoiceNo])
+  @@index([tenantId, invoiceDate])
+  @@index([customerId])
+  @@index([warehouseId])
+  @@index([tenantId, draftRef])
+  @@map("sales_invoices")
+  @@schema("sales")
+}
+
+model SalesInvoiceLine {
+  id                     String  @id @default(uuid()) @db.Uuid
+  salesInvoiceId         String  @map("sales_invoice_id") @db.Uuid
+  tenantProductVariantId String  @map("tenant_product_variant_id") @db.Uuid
+  productName            String  @map("product_name") @db.VarChar(255)
+  quantity               Decimal @db.Decimal(14, 4)
+  uom                    String? @db.VarChar(20)
+  rate                   Decimal @db.Decimal(12, 2)
+  amount                 Decimal @db.Decimal(14, 2)
+  sortOrder              Int     @default(0) @map("sort_order")
+
+  salesInvoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id], onDelete: Cascade)
+
+  @@index([salesInvoiceId])
+  @@index([tenantProductVariantId])
+  @@map("sales_invoice_lines")
+  @@schema("sales")
+}
+
+// ============================================================================
+// PURCHASE SCHEMA (Phase 5)
+// ============================================================================
+
+model PurchaseInvoice {
+  id                String                 @id @default(uuid()) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  branchId          String?                @map("branch_id") @db.Uuid
+  warehouseId       String?                @map("warehouse_id") @db.Uuid
+  purchaseNo        String                 @map("purchase_no") @db.VarChar(50)
+  supplierId        String?                @map("supplier_id") @db.Uuid
+  supplierName      String?                @map("supplier_name") @db.VarChar(255)
+  externalInvoiceNo String?                @map("external_invoice_no") @db.VarChar(100)
+  invoiceDate       DateTime               @map("invoice_date") @db.Date
+  source            PurchaseSource
+  subtotal          Decimal                @db.Decimal(14, 2)
+  taxAmount         Decimal                @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  grandTotal        Decimal                @map("grand_total") @db.Decimal(14, 2)
+  status            PurchaseDocumentStatus @default(CONFIRMED)
+  notes             String?                @db.Text
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
+  createdBy         String?                @map("created_by") @db.Uuid
+
+  lines PurchaseInvoiceLine[]
+
+  @@unique([tenantId, purchaseNo])
+  @@index([tenantId, invoiceDate])
+  @@index([supplierId])
+  @@map("purchase_invoices")
+  @@schema("purchase")
+}
+
+model PurchaseInvoiceLine {
+  id                     String   @id @default(uuid()) @db.Uuid
+  purchaseInvoiceId      String   @map("purchase_invoice_id") @db.Uuid
+  tenantProductVariantId String?  @map("tenant_product_variant_id") @db.Uuid
+  productName            String   @map("product_name") @db.VarChar(255)
+  quantity               Decimal  @db.Decimal(14, 4)
+  uom                    String?  @db.VarChar(20)
+  rate                   Decimal  @db.Decimal(12, 2)
+  amount                 Decimal  @db.Decimal(14, 2)
+  gstRateId              String?  @map("gst_rate_id") @db.Uuid
+  sortOrder              Int      @default(0) @map("sort_order")
+
+  purchaseInvoice PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseInvoiceId])
+  @@index([tenantProductVariantId])
+  @@map("purchase_invoice_lines")
+  @@schema("purchase")
+}
+
+model GlobalProductImage {
+  id              String   @id @default(uuid()) @db.Uuid
+  globalProductId String   @map("global_product_id") @db.Uuid
+  imageUrl        String   @map("image_url") @db.VarChar(500)
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+  createdBy       String?  @map("created_by") @db.Uuid
+
+  globalProduct GlobalProduct @relation(fields: [globalProductId], references: [id], onDelete: Cascade)
+
+  @@index([globalProductId])
+  @@map("global_product_images")
+  @@schema("catalog")
+}
+
+// ============================================================================
+// CRM SCHEMA - Business Partners & Territory (Phase 3)
+// ============================================================================
+
+model State {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique @db.VarChar(10)
+  name      String   @db.VarChar(100)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  districts            District[]
+  routes               Route[]
+  partnerTerritories   BusinessPartnerTerritory[]
+
+  @@index([name])
+  @@map("states")
+  @@schema("crm")
+}
+
+model District {
+  id        String   @id @default(uuid()) @db.Uuid
+  stateId   String   @map("state_id") @db.Uuid
+  code      String   @db.VarChar(20)
+  name      String   @db.VarChar(100)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  state              State                      @relation(fields: [stateId], references: [id])
+  mandals            Mandal[]
+  routes             Route[]
+  partnerTerritories BusinessPartnerTerritory[]
+
+  @@unique([stateId, code])
+  @@index([stateId])
+  @@index([name])
+  @@map("districts")
+  @@schema("crm")
+}
+
+model Mandal {
+  id         String   @id @default(uuid()) @db.Uuid
+  districtId String   @map("district_id") @db.Uuid
+  code       String   @db.VarChar(20)
+  name       String   @db.VarChar(100)
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  district           District                   @relation(fields: [districtId], references: [id])
+  routes             Route[]
+  partnerTerritories BusinessPartnerTerritory[]
+
+  @@unique([districtId, code])
+  @@index([districtId])
+  @@index([name])
+  @@map("mandals")
+  @@schema("crm")
+}
+
+model Route {
+  id                 String    @id @default(uuid()) @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  code               String    @db.VarChar(50)
+  name               String    @db.VarChar(255)
+  stateId            String    @map("state_id") @db.Uuid
+  districtId         String    @map("district_id") @db.Uuid
+  mandalId           String?   @map("mandal_id") @db.Uuid
+  assignedSalesmanId String?   @map("assigned_salesman_id") @db.Uuid
+  isActive           Boolean   @default(true) @map("is_active")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  deletedAt          DateTime? @map("deleted_at")
+  createdBy          String?   @map("created_by") @db.Uuid
+  updatedBy          String?   @map("updated_by") @db.Uuid
+
+  state              State                      @relation(fields: [stateId], references: [id])
+  district           District                   @relation(fields: [districtId], references: [id])
+  mandal             Mandal?                    @relation(fields: [mandalId], references: [id])
+  partnerTerritories BusinessPartnerTerritory[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@index([stateId])
+  @@index([districtId])
+  @@index([deletedAt])
+  @@map("routes")
+  @@schema("crm")
+}
+
+model BusinessPartnerTag {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  name      String    @db.VarChar(100)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+  createdBy String?   @map("created_by") @db.Uuid
+
+  tagMaps BusinessPartnerTagMap[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([deletedAt])
+  @@map("business_partner_tags")
+  @@schema("crm")
+}
+
+model BusinessPartner {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  businessUnitId     String?            @map("business_unit_id") @db.Uuid
+  branchId           String?            @map("branch_id") @db.Uuid
+  code               String             @db.VarChar(50)
+  legalName          String             @map("legal_name") @db.VarChar(255)
+  displayName        String             @map("display_name") @db.VarChar(255)
+  mobile             String             @db.VarChar(15)
+  alternateMobile    String?            @map("alternate_mobile") @db.VarChar(15)
+  email              String?            @db.VarChar(255)
+  website            String?            @db.VarChar(255)
+  gstin              String?            @db.VarChar(15)
+  pan                String?            @db.VarChar(10)
+  registrationType   RegistrationType   @default(REGISTERED) @map("registration_type")
+  businessType       BusinessType       @default(B2B) @map("business_type")
+  creditLimit        Decimal            @default(0) @map("credit_limit") @db.Decimal(14, 2)
+  currentOutstanding Decimal            @default(0) @map("current_outstanding") @db.Decimal(14, 2)
+  paymentTermsDays   Int                @default(0) @map("payment_terms_days")
+  customerClass      CustomerClass?     @map("customer_class")
+  customerStatus     CustomerStatus     @default(ACTIVE) @map("customer_status")
+  isActive           Boolean            @default(true) @map("is_active")
+  remarks            String?            @db.Text
+  customProfile      Json?              @map("custom_profile") @db.JsonB
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  deletedAt          DateTime?          @map("deleted_at")
+  createdBy          String?            @map("created_by") @db.Uuid
+  updatedBy          String?            @map("updated_by") @db.Uuid
+
+  roles        BusinessPartnerRole[]
+  addresses    BusinessPartnerAddress[]
+  contacts     BusinessPartnerContact[]
+  territories  BusinessPartnerTerritory[]
+  salesmen     BusinessPartnerSalesman[]
+  tagMaps      BusinessPartnerTagMap[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@index([tenantId, mobile])
+  @@index([tenantId, gstin])
+  @@index([tenantId, legalName])
+  @@index([tenantId, displayName])
+  @@index([customerStatus])
+  @@index([deletedAt])
+  @@map("business_partners")
+  @@schema("crm")
+}
+
+model BusinessPartnerRole {
+  id                String      @id @default(uuid()) @db.Uuid
+  businessPartnerId String      @map("business_partner_id") @db.Uuid
+  role              PartnerRole
+  createdAt         DateTime    @default(now()) @map("created_at")
+  createdBy         String?     @map("created_by") @db.Uuid
+
+  businessPartner BusinessPartner @relation(fields: [businessPartnerId], references: [id], onDelete: Cascade)
+
+  @@unique([businessPartnerId, role])
+  @@index([businessPartnerId])
+  @@index([role])
+  @@map("business_partner_roles")
+  @@schema("crm")
+}
+
+model BusinessPartnerAddress {
+  id                String      @id @default(uuid()) @db.Uuid
+  businessPartnerId String      @map("business_partner_id") @db.Uuid
+  addressType       AddressType @map("address_type")
+  addressLine1      String      @map("address_line1") @db.VarChar(255)
+  addressLine2      String?     @map("address_line2") @db.VarChar(255)
+  country           String      @default("India") @db.VarChar(100)
+  state             String?     @db.VarChar(100)
+  district          String?     @db.VarChar(100)
+  mandal            String?     @db.VarChar(100)
+  city              String?     @db.VarChar(100)
+  village           String?     @db.VarChar(100)
+  pincode           String?     @db.VarChar(10)
+  latitude          Decimal?    @db.Decimal(10, 7)
+  longitude         Decimal?    @db.Decimal(10, 7)
+  isDefault         Boolean     @default(false) @map("is_default")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+  deletedAt         DateTime?   @map("deleted_at")
+
+  businessPartner BusinessPartner @relation(fields: [businessPartnerId], references: [id], onDelete: Cascade)
+
+  @@index([businessPartnerId])
+  @@index([deletedAt])
+  @@map("business_partner_addresses")
+  @@schema("crm")
+}
+
+model BusinessPartnerContact {
+  id                String    @id @default(uuid()) @db.Uuid
+  businessPartnerId String    @map("business_partner_id") @db.Uuid
+  name              String    @db.VarChar(150)
+  designation       String?   @db.VarChar(100)
+  mobile            String?   @db.VarChar(15)
+  email             String?   @db.VarChar(255)
+  isPrimary         Boolean   @default(false) @map("is_primary")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  deletedAt         DateTime? @map("deleted_at")
+
+  businessPartner BusinessPartner @relation(fields: [businessPartnerId], references: [id], onDelete: Cascade)
+
+  @@index([businessPartnerId])
+  @@index([deletedAt])
+  @@map("business_partner_contacts")
+  @@schema("crm")
+}
+
+model BusinessPartnerTerritory {
+  id                String   @id @default(uuid()) @db.Uuid
+  businessPartnerId String   @map("business_partner_id") @db.Uuid
+  stateId           String   @map("state_id") @db.Uuid
+  districtId        String?  @map("district_id") @db.Uuid
+  mandalId          String?  @map("mandal_id") @db.Uuid
+  routeId           String?  @map("route_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+  createdBy         String?  @map("created_by") @db.Uuid
+
+  businessPartner BusinessPartner @relation(fields: [businessPartnerId], references: [id], onDelete: Cascade)
+  state           State           @relation(fields: [stateId], references: [id])
+  district        District?       @relation(fields: [districtId], references: [id])
+  mandal          Mandal?         @relation(fields: [mandalId], references: [id])
+  route           Route?            @relation(fields: [routeId], references: [id])
+
+  @@index([businessPartnerId])
+  @@index([routeId])
+  @@map("business_partner_territories")
+  @@schema("crm")
+}
+
+model BusinessPartnerSalesman {
+  id                String   @id @default(uuid()) @db.Uuid
+  businessPartnerId String   @map("business_partner_id") @db.Uuid
+  salesmanUserId    String   @map("salesman_user_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+  createdBy         String?  @map("created_by") @db.Uuid
+
+  businessPartner BusinessPartner @relation(fields: [businessPartnerId], references: [id], onDelete: Cascade)
+
+  @@unique([businessPartnerId, salesmanUserId])
+  @@index([businessPartnerId])
+  @@index([salesmanUserId])
+  @@map("business_partner_salesmen")
+  @@schema("crm")
+}
+
+model BusinessPartnerTagMap {
+  id                String   @id @default(uuid()) @db.Uuid
+  businessPartnerId String   @map("business_partner_id") @db.Uuid
+  tagId             String   @map("tag_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+  createdBy         String?  @map("created_by") @db.Uuid
+
+  businessPartner BusinessPartner    @relation(fields: [businessPartnerId], references: [id], onDelete: Cascade)
+  tag             BusinessPartnerTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([businessPartnerId, tagId])
+  @@index([businessPartnerId])
+  @@index([tagId])
+  @@map("business_partner_tag_maps")
+  @@schema("crm")
+}
+
+// ============================================================================
+// AUDIT SCHEMA
+// ============================================================================
+
+model AuditLog {
+  id         String      @id @default(uuid()) @db.Uuid
+  tenantId   String?     @map("tenant_id") @db.Uuid
+  userId     String?     @map("user_id") @db.Uuid
+  action     AuditAction
+  entityType String      @map("entity_type") @db.VarChar(100)
+  entityId   String?     @map("entity_id") @db.Uuid
+  oldValues  Json?       @map("old_values") @db.JsonB
+  newValues  Json?       @map("new_values") @db.JsonB
+  ipAddress  String?     @map("ip_address") @db.VarChar(45)
+  userAgent  String?     @map("user_agent") @db.Text
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+  @@schema("audit")
+}
+
+model LoginLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tenantId  String?  @map("tenant_id") @db.Uuid
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  userAgent String?  @map("user_agent") @db.Text
+  success   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([tenantId])
+  @@index([createdAt])
+  @@map("login_logs")
+  @@schema("audit")
+}
+
+// ============================================================================
+// ECOMMERCE SCHEMA — DryTuch D2C storefront
+// ============================================================================
+
+model StoreCategory {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  name        String   @db.VarChar(255)
+  slug        String   @db.VarChar(100)
+  description String?  @db.Text
+  image       String?  @db.VarChar(500)
+  sortOrder   Int      @default(0) @map("sort_order")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  products StoreProduct[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, active])
+  @@map("store_categories")
+  @@schema("ecommerce")
+}
+
+model StoreProduct {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  categoryId  String   @map("category_id") @db.Uuid
+  name        String   @db.VarChar(255)
+  slug        String   @db.VarChar(150)
+  description String?  @db.Text
+  price       Decimal  @db.Decimal(12, 2)
+  compareAt   Decimal? @map("compare_at") @db.Decimal(12, 2)
+  weight      Decimal? @db.Decimal(10, 2)
+  unit        String?  @db.VarChar(20)
+  stock       Int      @default(0)
+  image       String?  @db.VarChar(500)
+  images      Json?    @db.JsonB
+  featured    Boolean  @default(false)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  category   StoreCategory    @relation(fields: [categoryId], references: [id])
+  orderItems StoreOrderItem[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, categoryId])
+  @@index([tenantId, featured])
+  @@index([tenantId, active])
+  @@map("store_products")
+  @@schema("ecommerce")
+}
+
+model StoreOrder {
+  id                String             @id @default(uuid()) @db.Uuid
+  tenantId          String             @map("tenant_id") @db.Uuid
+  orderNumber       String             @unique @map("order_number") @db.VarChar(30)
+  status            StoreOrderStatus   @default(PENDING)
+  paymentStatus     StorePaymentStatus @default(PENDING) @map("payment_status")
+  customerName      String             @map("customer_name") @db.VarChar(255)
+  customerEmail     String             @map("customer_email") @db.VarChar(255)
+  customerPhone     String             @map("customer_phone") @db.VarChar(15)
+  shippingAddress   String             @map("shipping_address") @db.Text
+  shippingCity      String             @map("shipping_city") @db.VarChar(100)
+  shippingState     String             @map("shipping_state") @db.VarChar(100)
+  shippingPincode   String             @map("shipping_pincode") @db.VarChar(10)
+  subtotal          Decimal            @db.Decimal(12, 2)
+  shippingFee       Decimal            @map("shipping_fee") @db.Decimal(12, 2)
+  total             Decimal            @db.Decimal(12, 2)
+  razorpayOrderId   String?            @map("razorpay_order_id") @db.VarChar(100)
+  razorpayPaymentId String?            @map("razorpay_payment_id") @db.VarChar(100)
+  razorpaySignature String?            @map("razorpay_signature") @db.VarChar(255)
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+
+  items StoreOrderItem[]
+
+  @@index([tenantId, createdAt])
+  @@index([customerEmail])
+  @@index([customerPhone])
+  @@map("store_orders")
+  @@schema("ecommerce")
+}
+
+model StoreOrderItem {
+  id        String  @id @default(uuid()) @db.Uuid
+  orderId   String  @map("order_id") @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  name      String  @db.VarChar(255)
+  price     Decimal @db.Decimal(12, 2)
+  quantity  Int
+  image     String? @db.VarChar(500)
+
+  order   StoreOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product StoreProduct @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("store_order_items")
+  @@schema("ecommerce")
+}

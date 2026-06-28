@@ -1,0 +1,229 @@
+/**
+ * DryTuch D2C storefront catalog — categories + products for ecommerce APIs.
+ * Run: pnpm db:seed-drytuch-store
+ * Requires: pnpm db:seed-drytuch first
+ */
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient();
+
+const TENANT_MOBILE = '9100100005';
+
+const CATEGORIES = [
+  {
+    slug: 'dry-vegetables',
+    name: 'Dry Vegetables',
+    description: 'Naturally sun-dried vegetables',
+    sortOrder: 1,
+    image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=400',
+  },
+  {
+    slug: 'dry-fruits',
+    name: 'Dry Fruits',
+    description: 'Premium nuts and dried fruits',
+    sortOrder: 2,
+    image: 'https://images.unsplash.com/photo-1599599810769-5c2b5a2a5b0a?w=400',
+  },
+  {
+    slug: 'dry-meat',
+    name: 'Dry Meat',
+    description: 'Traditional dried meat delicacies',
+    sortOrder: 3,
+    image: 'https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?w=400',
+  },
+];
+
+const PRODUCTS = [
+  {
+    slug: 'premium-almonds',
+    name: 'Premium Almonds',
+    categorySlug: 'dry-fruits',
+    description: 'Handpicked California almonds — crunchy and fresh.',
+    price: 599,
+    compareAt: 699,
+    weight: 500,
+    unit: 'g',
+    stock: 100,
+    featured: true,
+    image: 'https://images.unsplash.com/photo-1508747703725-7196b13e40ef?w=400',
+  },
+  {
+    slug: 'kashmiri-walnuts',
+    name: 'Kashmiri Walnuts',
+    categorySlug: 'dry-fruits',
+    description: 'Premium walnut kernels from Kashmir.',
+    price: 750,
+    compareAt: 850,
+    weight: 500,
+    unit: 'g',
+    stock: 80,
+    featured: true,
+    image: 'https://images.unsplash.com/photo-1574484996798-9e85212f4357?w=400',
+  },
+  {
+    slug: 'black-raisins',
+    name: 'Black Raisins',
+    categorySlug: 'dry-fruits',
+    description: 'Sweet and juicy black raisins.',
+    price: 299,
+    compareAt: 349,
+    weight: 500,
+    unit: 'g',
+    stock: 120,
+    featured: false,
+    image: 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=400',
+  },
+  {
+    slug: 'dried-mango-slices',
+    name: 'Dried Mango Slices',
+    categorySlug: 'dry-fruits',
+    description: 'Tangy Alphonso mango slices — no added sugar.',
+    price: 349,
+    weight: 250,
+    unit: 'g',
+    stock: 60,
+    featured: true,
+    image: 'https://images.unsplash.com/photo-1553279768-865429fa5128?w=400',
+  },
+  {
+    slug: 'sun-dried-tomatoes',
+    name: 'Sun-Dried Tomatoes',
+    categorySlug: 'dry-vegetables',
+    description: 'Intense flavour sun-dried tomatoes.',
+    price: 249,
+    weight: 200,
+    unit: 'g',
+    stock: 50,
+    featured: false,
+    image: 'https://images.unsplash.com/photo-1546094096-0df4bcaaa337?w=400',
+  },
+  {
+    slug: 'dried-methi-leaves',
+    name: 'Dried Methi Leaves',
+    categorySlug: 'dry-vegetables',
+    description: 'Aromatic kasuri methi for curries.',
+    price: 89,
+    weight: 100,
+    unit: 'g',
+    stock: 200,
+    featured: false,
+    image: 'https://images.unsplash.com/photo-1592419044706-39796d40f98c?w=400',
+  },
+  {
+    slug: 'dried-cluster-beans',
+    name: 'Dried Cluster Beans',
+    categorySlug: 'dry-vegetables',
+    description: 'Traditional goruchikkudu — sun dried.',
+    price: 149,
+    weight: 250,
+    unit: 'g',
+    stock: 40,
+    featured: false,
+    image: 'https://images.unsplash.com/photo-1518977676601-b53f82aba655?w=400',
+  },
+  {
+    slug: 'beef-jerky-traditional',
+    name: 'Traditional Beef Jerky',
+    categorySlug: 'dry-meat',
+    description: 'Spiced and slow-dried beef jerky.',
+    price: 449,
+    compareAt: 499,
+    weight: 200,
+    unit: 'g',
+    stock: 30,
+    featured: true,
+    image: 'https://images.unsplash.com/photo-1529692236671-f1f6cf9683ba?w=400',
+  },
+  {
+    slug: 'chicken-sukka',
+    name: 'Chicken Sukka',
+    categorySlug: 'dry-meat',
+    description: 'Coastal style dried chicken sukka.',
+    price: 399,
+    weight: 200,
+    unit: 'g',
+    stock: 25,
+    featured: false,
+    image: 'https://images.unsplash.com/photo-1604503468506-a8da06d7839d?w=400',
+  },
+];
+
+async function main() {
+  const tenant = await prisma.tenant.findFirst({
+    where: { mobile: TENANT_MOBILE, deletedAt: null },
+  });
+  if (!tenant) {
+    throw new Error(`Tenant ${TENANT_MOBILE} not found — run pnpm db:seed-drytuch first`);
+  }
+
+  const categoryBySlug = new Map<string, string>();
+
+  for (const cat of CATEGORIES) {
+    const row = await prisma.storeCategory.upsert({
+      where: { tenantId_slug: { tenantId: tenant.id, slug: cat.slug } },
+      update: {
+        name: cat.name,
+        description: cat.description,
+        image: cat.image,
+        sortOrder: cat.sortOrder,
+        active: true,
+      },
+      create: {
+        tenantId: tenant.id,
+        name: cat.name,
+        slug: cat.slug,
+        description: cat.description,
+        image: cat.image,
+        sortOrder: cat.sortOrder,
+      },
+    });
+    categoryBySlug.set(cat.slug, row.id);
+  }
+
+  for (const p of PRODUCTS) {
+    const categoryId = categoryBySlug.get(p.categorySlug);
+    if (!categoryId) continue;
+
+    await prisma.storeProduct.upsert({
+      where: { tenantId_slug: { tenantId: tenant.id, slug: p.slug } },
+      update: {
+        name: p.name,
+        description: p.description,
+        price: p.price,
+        compareAt: p.compareAt ?? null,
+        weight: p.weight,
+        unit: p.unit,
+        stock: p.stock,
+        image: p.image,
+        featured: p.featured,
+        active: true,
+        categoryId,
+      },
+      create: {
+        tenantId: tenant.id,
+        categoryId,
+        name: p.name,
+        slug: p.slug,
+        description: p.description,
+        price: p.price,
+        compareAt: p.compareAt ?? null,
+        weight: p.weight,
+        unit: p.unit,
+        stock: p.stock,
+        image: p.image,
+        featured: p.featured,
+      },
+    });
+  }
+
+  console.log(`✅ DryTuch store catalog: ${CATEGORIES.length} categories, ${PRODUCTS.length} products`);
+  console.log(`   Test: GET http://localhost:3000/api/products`);
+  console.log(`   Test: GET http://localhost:3000/api/categories`);
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());

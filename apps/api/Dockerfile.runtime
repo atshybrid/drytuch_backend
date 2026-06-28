@@ -1,0 +1,33 @@
+# Production API — uses pre-built dist from CI/Mac; installs prod deps only on server
+FROM node:20-bookworm-slim
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+ENV NODE_ENV=production
+ENV PORT=3000
+
+RUN corepack enable && corepack prepare pnpm@9.12.0 --activate \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY apps/api/package.json ./apps/api/
+COPY packages/common/package.json ./packages/common/
+COPY packages/database/package.json ./packages/database/
+COPY packages/types/package.json ./packages/types/
+
+COPY apps/api/dist ./apps/api/dist
+COPY packages/common/dist ./packages/common/dist
+COPY packages/database/dist ./packages/database/dist
+COPY packages/types/dist ./packages/types/dist
+COPY packages/database/prisma ./packages/database/prisma
+
+RUN pnpm install --frozen-lockfile --prod --filter @gumasta/api...
+RUN pnpm --filter @gumasta/database exec prisma generate --schema=prisma/schema.prisma
+
+WORKDIR /app/apps/api
+EXPOSE 3000
+CMD ["node", "dist/main.js"]

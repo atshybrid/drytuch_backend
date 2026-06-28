@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Gumasta",
+    "slug": "gumasta-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "gumasta",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "com.gumasta.mobile",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.gumasta.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#1a56db"
+      }
+    }
+  }
+}

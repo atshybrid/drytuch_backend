@@ -1,0 +1,27 @@
+node_modules
+**/node_modules
+!deploy/api/node_modules/**
+**/.venv
+dist
+**/dist
+!deploy/api/dist/**
+!apps/api/dist/**
+!packages/common/dist/**
+!packages/database/dist/**
+!packages/types/dist/**
+.git
+.env
+.env.*
+!.env.example
+!.env.production.example
+apps/mobile
+apps/mobile-api
+**/__pycache__
+**/*.pyc
+.turbo
+coverage
+*.log
+.DS_Store
+terminals
+agent-transcripts
+# deploy/api is included intentionally for production image builds
