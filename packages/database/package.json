@@ -17,6 +17,10 @@
     "db:seed-drytuch-fmcg": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-drytuch-fmcg.ts",
     "db:seed-drytuch-store": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-drytuch-store.ts",
     "db:seed-drytuch-dried-foods": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-drytuch-dried-foods.ts",
+    "db:seed-nish-crafts": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-nish-crafts.ts",
+    "db:seed-amr-agro-foods": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-amr-agro-foods.ts",
+    "db:seed-glowspa": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-glowspa.ts",
+    "db:seed-daxinspace": "dotenv -e ../../.env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-daxinspace.ts",
     "db:studio": "dotenv -e ../../.env -- prisma studio"
   },
   "dependencies": {
@@ -32,6 +36,6 @@
     "@types/node": "^20.14.0"
   },
   "prisma": {
-    "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"
+    "seed": "dotenv -e ../../.env -- ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"
   }
 }

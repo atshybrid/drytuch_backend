@@ -26,7 +26,7 @@ COPY packages/types/dist ./packages/types/dist
 COPY packages/database/prisma ./packages/database/prisma
 
 RUN pnpm install --frozen-lockfile --prod --filter @gumasta/api...
-RUN pnpm --filter @gumasta/database exec prisma generate --schema=prisma/schema.prisma
+RUN npx --yes prisma@5.22.0 generate --schema=packages/database/prisma/schema.prisma
 
 WORKDIR /app/apps/api
 EXPOSE 3000

@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { resolve } from 'path';
+import { loadRootEnv } from './load-env';
 import { PrismaModule } from './common/prisma/prisma.module';
+import { AuditModule } from './common/audit/audit.module';
 import { GuardsModule } from './common/guards/guards.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { TenantModule } from './modules/tenant/tenant.module';
@@ -16,14 +19,25 @@ import { SalesModule } from './modules/sales/sales.module';
 import { PurchaseModule } from './modules/purchase/purchase.module';
 import { HealthModule } from './modules/health/health.module';
 import { StorefrontModule } from './modules/storefront/storefront.module';
+import { SalonModule } from './modules/salon/salon.module';
+import { WorkspaceModule } from './modules/workspace/workspace.module';
+import { CafeModule } from './modules/cafe/cafe.module';
+import { ManufacturingModule } from './modules/manufacturing/manufacturing.module';
+
+loadRootEnv();
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['.env', '../../.env'],
+      envFilePath: [
+        resolve(process.cwd(), '.env'),
+        resolve(process.cwd(), '../../.env'),
+        resolve(__dirname, '../../../.env'),
+      ],
     }),
     PrismaModule,
+    AuditModule,
     GuardsModule,
     AuthModule,
     TenantModule,
@@ -39,6 +53,10 @@ import { StorefrontModule } from './modules/storefront/storefront.module';
     PurchaseModule,
     HealthModule,
     StorefrontModule,
+    SalonModule,
+    WorkspaceModule,
+    CafeModule,
+    ManufacturingModule,
   ],
 })
 export class AppModule {}
