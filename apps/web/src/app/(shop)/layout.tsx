@@ -104,7 +104,11 @@ export default async function ShopLayout({
       {store ? (
         <StoreJsonLd store={store} siteUrl={await resolveSiteUrl(store)} brand={tenantBrandLabel(store)} />
       ) : null}
-      <GoogleAnalytics gaId={store?.googleAnalyticsId} />
+      <GoogleAnalytics
+        gaId={store?.googleAnalyticsId}
+        adsId={store?.googleAdsId}
+        adsPurchaseLabel={store?.googleAdsPurchaseLabel}
+      />
       <MetaPixel pixelId={store?.metaPixelId} />
       <div className="app-shell shop-product-bg flex min-h-dvh flex-col">
         <ShopThemeApplier />

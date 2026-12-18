@@ -20,6 +20,91 @@ export class StoreAdminService {
     private readonly tenant: StorefrontTenantService,
   ) {}
 
+  /** Orders and revenue by traffic source / ad campaign for the last `days` days. */
+  async marketing(days = 30) {
+    const tenantId = await this.tenant.getTenantId();
+    const span = Math.min(Math.max(Math.floor(Number(days) || 30), 1), 365);
+    const since = new Date(Date.now() - span * 86_400_000);
+    const orders = await this.prisma.storeOrder.findMany({
+      where: { tenantId, createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        orderNumber: true, createdAt: true, total: true, status: true, paymentStatus: true,
+        utmSource: true, utmMedium: true, utmCampaign: true, utmContent: true, utmTerm: true,
+        gclid: true, metaFbc: true, referrer: true, landingPage: true,
+      },
+    });
+
+    const channelOf = (o: (typeof orders)[number]) => {
+      const src = (o.utmSource || '').toLowerCase();
+      const med = (o.utmMedium || '').toLowerCase();
+      const ref = (o.referrer || '').toLowerCase();
+      const paid = /cpc|ppc|paid|ads?$|display|pmax|shopping/.test(med);
+      if (o.gclid || (/google/.test(src) && paid)) return 'Google Ads';
+      if (/facebook|instagram|^fb$|^ig$|meta/.test(src)) return paid ? 'Meta Ads' : 'Facebook / Instagram';
+      if (/whatsapp|^wa$/.test(src) || /whatsapp|wa\.me/.test(ref)) return 'WhatsApp';
+      if (src) return paid ? `Ads: ${o.utmSource}` : `Campaign: ${o.utmSource}`;
+      if (o.metaFbc) return 'Facebook / Instagram';
+      if (/google\.|bing\.|yahoo\.|duckduckgo\./.test(ref)) return 'Search (organic)';
+      if (/facebook\.|instagram\.|fb\.|t\.co|youtube\./.test(ref)) return 'Facebook / Instagram';
+      if (ref) return 'Other websites';
+      return 'Direct / unknown';
+    };
+
+    type Row = { orders: number; revenue: number; cancelled: number; paid: number };
+    const bump = (r: Row, o: (typeof orders)[number]) => {
+      r.orders += 1;
+      if (o.status === 'CANCELLED') r.cancelled += 1;
+      else r.revenue += Number(o.total);
+      if (o.paymentStatus === 'PAID') r.paid += 1;
+    };
+    const empty = (): Row => ({ orders: 0, revenue: 0, cancelled: 0, paid: 0 });
+    const byChannel = new Map<string, Row>();
+    const byCampaign = new Map<string, Row & { channel: string; source: string; medium: string; campaign: string }>();
+    for (const o of orders) {
+      const channel = channelOf(o);
+      const ch = byChannel.get(channel) ?? empty();
+      bump(ch, o);
+      byChannel.set(channel, ch);
+      if (o.utmCampaign || o.utmSource) {
+        const key = [channel, o.utmSource ?? '', o.utmMedium ?? '', o.utmCampaign ?? ''].join('|');
+        const c = byCampaign.get(key) ?? {
+          ...empty(), channel, source: o.utmSource ?? '', medium: o.utmMedium ?? '',
+          campaign: o.utmCampaign ?? '(no campaign name)',
+        };
+        bump(c, o);
+        byCampaign.set(key, c);
+      }
+    }
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const live = orders.filter((o) => o.status !== 'CANCELLED');
+    return {
+      days: span,
+      since: since.toISOString(),
+      totals: {
+        orders: orders.length,
+        revenue: round(live.reduce((s, o) => s + Number(o.total), 0)),
+        tracked: orders.filter((o) => channelOf(o) !== 'Direct / unknown').length,
+      },
+      byChannel: [...byChannel.entries()]
+        .map(([channel, r]) => ({ channel, ...r, revenue: round(r.revenue) }))
+        .sort((a, b) => b.revenue - a.revenue),
+      byCampaign: [...byCampaign.values()]
+        .map((r) => ({ ...r, revenue: round(r.revenue) }))
+        .sort((a, b) => b.revenue - a.revenue),
+      recent: orders.slice(0, 25).map((o) => ({
+        orderNumber: o.orderNumber,
+        createdAt: o.createdAt,
+        total: Number(o.total),
+        status: o.status,
+        channel: channelOf(o),
+        campaign: o.utmCampaign,
+        keyword: o.utmTerm,
+        landingPage: o.landingPage,
+      })),
+    };
+  }
+
   async dashboard() {
     const tenantId = await this.tenant.getTenantId();
     const now = new Date();

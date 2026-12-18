@@ -30,6 +30,8 @@ export type StoreConfig = {
   metaCatalogFeedUrl?: string | null;
   googleSiteVerification?: string | null;
   googleAnalyticsId?: string | null;
+  googleAdsId?: string | null;
+  googleAdsPurchaseLabel?: string | null;
   metaPixelId?: string | null;
   metaCatalogEnabled?: boolean;
   googleAuthEnabled?: boolean;

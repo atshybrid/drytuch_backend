@@ -30,6 +30,7 @@ import { formatInr, cn } from '@/lib/utils';
 import { ApiError } from '@/lib/api/client';
 import { trackMetaInitiateCheckout } from '@/lib/meta-pixel-events';
 import { getMetaAttributionCookies } from '@/lib/meta-attribution';
+import { getVisitAttribution } from '@/lib/visit-attribution';
 import { SafeImage } from '@/components/ui/safe-image';
 import { GoogleSignInButton } from '@/components/shop/google-sign-in';
 import { openStoreCheckout } from '@/lib/store-checkout';
@@ -586,6 +587,7 @@ export default function CheckoutPage() {
         deliveryMethod,
         ...(pin ? { shippingLat: pin.lat, shippingLng: pin.lng } : {}),
         ...metaAttribution,
+        ...getVisitAttribution(),
         ...(customNotes ? { notes: customNotes } : {}),
       };
 

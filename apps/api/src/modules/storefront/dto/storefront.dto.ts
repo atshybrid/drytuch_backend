@@ -158,6 +158,54 @@ export class CreateStoreOrderDto {
   @IsOptional()
   @IsString()
   metaFbp?: string;
+
+  @ApiPropertyOptional({ description: 'utm_source of the visit that led to the order' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  utmSource?: string;
+
+  @ApiPropertyOptional({ description: 'utm_medium' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  utmMedium?: string;
+
+  @ApiPropertyOptional({ description: 'utm_campaign' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  utmCampaign?: string;
+
+  @ApiPropertyOptional({ description: 'utm_content' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  utmContent?: string;
+
+  @ApiPropertyOptional({ description: 'utm_term' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  utmTerm?: string;
+
+  @ApiPropertyOptional({ description: 'Google Ads click id' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  gclid?: string;
+
+  @ApiPropertyOptional({ description: 'First page of the visit' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  landingPage?: string;
+
+  @ApiPropertyOptional({ description: 'External referrer of the visit' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  referrer?: string;
 }
 
 export class TrackOrderQueryDto {
@@ -932,6 +980,16 @@ export class UpdateStoreSettingsDto {
   @IsOptional()
   @IsString()
   googleAnalyticsId?: string | null;
+
+  @ApiPropertyOptional({ description: 'Google Ads conversion tag ID e.g. AW-123456789' })
+  @IsOptional()
+  @IsString()
+  googleAdsId?: string | null;
+
+  @ApiPropertyOptional({ description: 'Google Ads Purchase conversion label' })
+  @IsOptional()
+  @IsString()
+  googleAdsPurchaseLabel?: string | null;
 
   @ApiPropertyOptional({
     description:

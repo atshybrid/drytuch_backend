@@ -158,6 +158,12 @@ export class StoreAdminController {
     return this.admin.dashboard();
   }
 
+  @Get('marketing')
+  @ApiOperation({ summary: 'Orders and revenue by traffic source and ad campaign' })
+  marketing(@Query('days') days?: string) {
+    return this.admin.marketing(Number(days) || 30);
+  }
+
   @Get('desk-snapshot')
   @ApiOperation({
     summary: 'Role-based store desk cards (mobile + WhatsApp DESK)',

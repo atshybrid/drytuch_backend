@@ -15,6 +15,7 @@ import {
   Users,
   Truck,
   Factory,
+  Megaphone,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getAdminToken } from '@/lib/api/admin';
@@ -34,6 +35,7 @@ const NAV_FULL = [
   { href: '/admin/coupons', label: 'Coupons', icon: Ticket },
   { href: '/admin/banners', label: 'Banners', icon: ImageIcon },
   { href: '/admin/shipping', label: 'Shipping', icon: Truck },
+  { href: '/admin/marketing', label: 'Marketing', icon: Megaphone },
   { href: '/admin/gst', label: 'GST / GSTR-1', icon: FileSpreadsheet },
   { href: '/admin/team', label: 'CA / Team', icon: Users },
   { href: '/admin/settings', label: 'Settings', icon: Settings },

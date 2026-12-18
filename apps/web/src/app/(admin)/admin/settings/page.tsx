@@ -93,6 +93,8 @@ export default function AdminSettingsPage() {
       googleMerchantId: String(s.googleMerchantId ?? ''),
       googleSiteVerification: String(s.googleSiteVerification ?? ''),
       googleAnalyticsId: String(s.googleAnalyticsId ?? ''),
+      googleAdsId: String(s.googleAdsId ?? ''),
+      googleAdsPurchaseLabel: String(s.googleAdsPurchaseLabel ?? ''),
       googleClientId: String(s.googleClientId ?? ''),
       metaPixelId: String(s.metaPixelId ?? ''),
       metaAccessToken: '',
@@ -966,6 +968,8 @@ export default function AdminSettingsPage() {
               {field('googleMerchantId', 'Google Merchant ID')}
               {field('googleSiteVerification', 'Search Console verification token')}
               {field('googleAnalyticsId', 'GA4 ID (G-…)')}
+              {field('googleAdsId', 'Google Ads tag ID (AW-…)', 'text', 'Google Ads → Goals → Conversions → Tag setup')}
+              {field('googleAdsPurchaseLabel', 'Google Ads Purchase conversion label', 'text', 'The part after AW-…/ in send_to')}
               {field('metaPixelId', 'Meta Pixel ID', 'text', 'e.g. 1616560050078753')}
               <label className="block text-sm">
                 <span className="mb-1 block text-muted">Meta CAPI access token</span>

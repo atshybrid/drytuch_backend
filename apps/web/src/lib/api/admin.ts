@@ -53,6 +53,25 @@ function normalizeDashboard(raw: unknown): AdminDashboardData {
   return payload as AdminDashboardData;
 }
 
+type MarketingRow = { orders: number; revenue: number; cancelled: number; paid: number };
+export type MarketingReport = {
+  days: number;
+  since: string;
+  totals: { orders: number; revenue: number; tracked: number };
+  byChannel: Array<MarketingRow & { channel: string }>;
+  byCampaign: Array<MarketingRow & { channel: string; source: string; medium: string; campaign: string }>;
+  recent: Array<{
+    orderNumber: string;
+    createdAt: string;
+    total: number;
+    status: string;
+    channel: string;
+    campaign: string | null;
+    keyword: string | null;
+    landingPage: string | null;
+  }>;
+};
+
 export const adminApi = {
   login: (mobile: string, mpin: string) =>
     api.post<{
@@ -90,6 +109,9 @@ export const adminApi = {
   },
 
   settings: () => api.get<{ settings: Record<string, unknown> }>('/api/admin/settings', t()),
+
+  marketing: (days: number) =>
+    api.get<MarketingReport>(`/api/admin/marketing?days=${days}`, t()),
   updateSettings: (body: Record<string, unknown>) =>
     api.put<{ settings: Record<string, unknown> }>('/api/admin/settings', body, t()),
 

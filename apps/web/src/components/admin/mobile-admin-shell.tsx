@@ -33,6 +33,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/admin/shipping': 'Shipping',
   '/admin/suppliers': 'Suppliers',
   '/admin/gst': 'GST / GSTR-1',
+  '/admin/marketing': 'Marketing',
   '/admin/team': 'CA / Team',
   '/admin/settings': 'Settings',
   '/admin/publish': 'Publish ERP',

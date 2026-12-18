@@ -1965,6 +1965,9 @@ model StoreSettings {
   googleMerchantId              String?  @map("google_merchant_id") @db.VarChar(100)
   googleSiteVerification        String?  @map("google_site_verification") @db.VarChar(255)
   googleAnalyticsId             String?  @map("google_analytics_id") @db.VarChar(50)
+  /// Google Ads conversion tag (AW-…) and the Purchase conversion label
+  googleAdsId                   String?  @map("google_ads_id") @db.VarChar(50)
+  googleAdsPurchaseLabel        String?  @map("google_ads_purchase_label") @db.VarChar(100)
   /// OAuth Web Client ID for shopper Gmail login (GIS). Public — not a secret.
   googleClientId                String?  @map("google_client_id") @db.VarChar(255)
   /// SuperAdmin: unlock AI SEO, feeds, pixel tooling for this tenant store
@@ -2299,6 +2302,15 @@ model StoreOrder {
   metaClientIp            String?            @map("meta_client_ip") @db.VarChar(45)
   metaUserAgent           String?            @map("meta_user_agent") @db.VarChar(500)
   metaCapiSentAt          DateTime?          @map("meta_capi_sent_at")
+  /// Where the shopper came from (last ad/campaign click within 30 days, else first referrer)
+  utmSource               String?            @map("utm_source") @db.VarChar(100)
+  utmMedium               String?            @map("utm_medium") @db.VarChar(100)
+  utmCampaign             String?            @map("utm_campaign") @db.VarChar(150)
+  utmContent              String?            @map("utm_content") @db.VarChar(150)
+  utmTerm                 String?            @map("utm_term") @db.VarChar(150)
+  gclid                   String?            @db.VarChar(255)
+  landingPage             String?            @map("landing_page") @db.VarChar(500)
+  referrer                String?            @db.VarChar(500)
   deliveryMethod          StoreDeliveryMethod @default(STANDARD) @map("delivery_method")
   /// BORZO | MANUAL (own rider) for same-day; Delhivery keeps its own delhivery_* columns
   courierProvider         String?            @map("courier_provider") @db.VarChar(30)

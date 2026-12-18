@@ -100,6 +100,8 @@ export class StoreSettingsService {
         googleMerchantId: settings.googleMerchantId,
         googleSiteVerification: settings.googleSiteVerification,
         googleAnalyticsId: settings.googleAnalyticsId,
+        googleAdsId: settings.googleAdsId,
+        googleAdsPurchaseLabel: settings.googleAdsPurchaseLabel,
         digitalMarketingEnabled: settings.digitalMarketingEnabled,
         metaCatalogEnabled: settings.metaCatalogEnabled,
         metaPixelId: settings.metaPixelId,
@@ -301,6 +303,12 @@ export class StoreSettingsService {
           : {}),
         ...(dto.googleAnalyticsId !== undefined
           ? { googleAnalyticsId: dto.googleAnalyticsId || null }
+          : {}),
+        ...(dto.googleAdsId !== undefined
+          ? { googleAdsId: dto.googleAdsId?.trim().toUpperCase() || null }
+          : {}),
+        ...(dto.googleAdsPurchaseLabel !== undefined
+          ? { googleAdsPurchaseLabel: dto.googleAdsPurchaseLabel?.trim() || null }
           : {}),
         ...(dto.googleClientId !== undefined
           ? { googleClientId: dto.googleClientId?.trim() || null }

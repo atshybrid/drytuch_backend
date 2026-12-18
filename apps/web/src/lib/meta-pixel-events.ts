@@ -3,7 +3,22 @@ declare global {
     fbq?: (...args: unknown[]) => void;
     _fbq?: (...args: unknown[]) => void;
     __gumastaMetaPixelId?: string;
+    gtag?: (...args: unknown[]) => void;
+    /** "AW-…/label" for the Google Ads Purchase conversion, set by <GoogleAnalytics>. */
+    __gumastaAdsSendTo?: string;
   }
+}
+
+type GaItem = { item_id: string; item_name?: string; price?: number; quantity?: number };
+
+/** GA4 / Google Ads event; waits up to ~10 s for gtag.js like the Meta queue does. */
+function gtagEvent(name: string, params: Record<string, unknown>, tries = 0) {
+  if (typeof window === 'undefined') return;
+  if (typeof window.gtag === 'function') {
+    window.gtag('event', name, params);
+    return;
+  }
+  if (tries < 40) setTimeout(() => gtagEvent(name, params, tries + 1), 250);
 }
 
 import { metaPurchaseEventId } from '@/lib/meta-attribution';
@@ -100,6 +115,11 @@ function markPurchaseTracked(orderId: string) {
 
 export function trackMetaViewContent(product: MetaProductPayload) {
   const id = metaProductId(product.id);
+  gtagEvent('view_item', {
+    currency: 'INR',
+    value: product.price,
+    items: [{ item_id: id, item_name: product.name, price: product.price, quantity: product.quantity ?? 1 }],
+  });
   fbqTrack('ViewContent', {
     content_ids: [id],
     contents: metaContents(product),
@@ -118,6 +138,11 @@ export function trackMetaAddToCart(item: {
 }) {
   const qty = item.quantity ?? 1;
   const id = metaProductId(item.productId);
+  gtagEvent('add_to_cart', {
+    currency: 'INR',
+    value: item.price * qty,
+    items: [{ item_id: id, item_name: item.name, price: item.price, quantity: qty }],
+  });
   fbqTrack('AddToCart', {
     content_ids: [id],
     contents: [{ id, quantity: qty }],
@@ -142,6 +167,11 @@ export function trackMetaInitiateCheckout(cart: {
       quantity: i.quantity ?? 1,
     })) ?? ids.map((id) => ({ id, quantity: 1 }));
 
+  gtagEvent('begin_checkout', {
+    currency: 'INR',
+    value: cart.value,
+    items: contents.map((c): GaItem => ({ item_id: c.id, quantity: c.quantity })),
+  });
   fbqTrack('InitiateCheckout', {
     content_ids: ids,
     contents,
@@ -177,6 +207,22 @@ export function trackMetaPurchase(order: {
 
   const value = Number(order.value);
   if (!Number.isFinite(value) || value <= 0) return;
+
+  // Google: GA4 purchase + Google Ads conversion. transaction_id lets Google drop repeats.
+  gtagEvent('purchase', {
+    currency: 'INR',
+    value,
+    ...(orderId ? { transaction_id: orderId } : {}),
+    items: contents.map((c): GaItem => ({ item_id: c.id, quantity: c.quantity })),
+  });
+  if (typeof window !== 'undefined' && window.__gumastaAdsSendTo) {
+    gtagEvent('conversion', {
+      send_to: window.__gumastaAdsSendTo,
+      value,
+      currency: 'INR',
+      ...(orderId ? { transaction_id: orderId } : {}),
+    });
+  }
 
   const params: Record<string, unknown> = {
     content_ids: ids,
