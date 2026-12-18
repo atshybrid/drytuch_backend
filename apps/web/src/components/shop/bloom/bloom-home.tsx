@@ -22,6 +22,7 @@ import { storeFacts, storeFaq } from '@/lib/store-facts';
 import { StoreFaqList } from '@/components/shop/store-faq-list';
 import { BloomDeliveryRibbon, BloomDeliveryWays } from '@/components/shop/bloom/bloom-delivery';
 import { BloomVsFresh } from '@/components/shop/bloom/bloom-vs-fresh';
+import { BloomOccasionBanner } from '@/components/shop/bloom/bloom-occasion-banner';
 
 const HERO_STEM = 'M10 300 C 40 220, 130 250, 120 170 S 40 80, 150 40';
 
@@ -176,6 +177,8 @@ export function BloomHome() {
           </div>
         </section>
       ) : null}
+
+      <BloomOccasionBanner />
 
       {/* Ready bouquets */}
       <section id="ready" className="mt-12 scroll-mt-24" aria-labelledby="bloom-ready">

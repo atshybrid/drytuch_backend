@@ -3335,6 +3335,55 @@ html[data-store-skin='bloom-craft'] .shop-product-bg {
 body:has(.bloom-pd-bar) .bloom-help-fab { bottom: calc(8.6rem + env(safe-area-inset-bottom)); }
 @media (min-width: 768px) { body:has(.bloom-pd-bar) .bloom-help-fab { bottom: 1.5rem; } .bloom-pd-bar { display: none; } }
 
+/* Occasion pages */
+.bloom-occ-hero {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 85% 10%, #e0457b 0%, transparent 60%),
+    linear-gradient(160deg, #8f1d47 0%, #5a1030 100%);
+  color: #fff;
+}
+.bloom-occ-count {
+  display: inline-block;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.bloom-occ-flower {
+  position: absolute;
+  right: -3.5rem;
+  top: -3rem;
+  height: 13rem;
+  width: 13rem;
+  opacity: 0.28;
+  animation: bloom-occ-sway 7s ease-in-out infinite alternate;
+}
+@media (min-width: 768px) { .bloom-occ-flower { right: 4rem; top: auto; bottom: -3rem; height: 22rem; width: 22rem; opacity: 0.4; } }
+@keyframes bloom-occ-sway { from { transform: rotate(-6deg); } to { transform: rotate(8deg); } }
+.bloom-occ-note {
+  padding: 1rem 1.1rem;
+  border-radius: 20px;
+  background: #fff4f8;
+  border: 1px dashed color-mix(in srgb, var(--bloom-rose) 45%, transparent);
+  font-family: 'Young Serif', Georgia, serif;
+  font-size: 1.02rem;
+  line-height: 1.4;
+}
+.bloom-occ-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.1rem;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #8f1d47, #c2356a);
+  color: #fff;
+}
+@media (prefers-reduced-motion: reduce) { .bloom-occ-flower { animation: none; } }
+
 /* Info pages: clear the fixed Bloom app bar; adopt Bloom type when that skin is on */
 html[data-store-skin='bloom-craft'] .info-page { padding-top: calc(4.25rem + env(safe-area-inset-top) + 2rem); }
 .info-title { font-family: var(--font-display, inherit); font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.1; }
