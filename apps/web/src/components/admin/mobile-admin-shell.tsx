@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { AdminPwaInstall } from '@/components/admin/admin-pwa-install';
+import { AdminUpdateBanner } from '@/components/admin/admin-update-banner';
 import { useAdminOrderAlertsContext } from '@/components/admin/admin-order-alerts-provider';
 import { ADMIN_THEME, adminBrandSlug } from '@/lib/admin-theme';
 import type { StoreThemeId } from '@/lib/store-theme';
@@ -268,6 +269,8 @@ export function MobileAdminShell({
               </button>
             </div>
           </div>
+
+          <AdminUpdateBanner />
 
           {!browserOk && !alertDismissed ? (
             <div className="adm-alert-strip" role="status">
