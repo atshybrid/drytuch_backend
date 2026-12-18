@@ -15,6 +15,8 @@ import { storeApi } from '@/lib/api/store';
 import { themeIdForStore, themeSkinForStore } from '@/lib/store-theme';
 import { BloomAppBar, BloomTabBar } from '@/components/shop/bloom/bloom-chrome';
 import { BloomBookingSheet } from '@/components/shop/bloom/bloom-booking';
+import { BloomFooter } from '@/components/shop/bloom/bloom-footer';
+import { BloomHelpBot } from '@/components/shop/bloom/bloom-help-bot';
 import { cn } from '@/lib/utils';
 
 /** Shop chrome that respects multi-theme landing pages (AMR / Nish hide grocery shell). */
@@ -27,8 +29,10 @@ export function ShopChrome({ children }: { children: React.ReactNode }) {
     return (
       <>
         <BloomAppBar />
-        <main className={cn('flex-1', !atCheckout && 'pb-20 md:pb-0')}>{children}</main>
+        <main className="flex-1">{children}</main>
+        {!atCheckout ? <BloomFooter /> : null}
         {!atCheckout ? <BloomTabBar /> : null}
+        <BloomHelpBot />
         <BloomBookingSheet />
         <CartDrawer />
       </>

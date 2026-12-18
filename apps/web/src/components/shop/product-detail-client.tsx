@@ -14,7 +14,8 @@ import { useCart, originFromEvent } from '@/store/cart';
 import { formatInr, cn, discountPercent } from '@/lib/utils';
 import { planeForSlug } from '@/lib/category-planes';
 import { embedUrlForVideo, shopMediaUrl } from '@/lib/video';
-import { themeIdForStore } from '@/lib/store-theme';
+import { themeIdForStore, themeSkinForStore } from '@/lib/store-theme';
+import { BloomProductDetail } from '@/components/shop/bloom/bloom-product-detail';
 import { storeApi } from '@/lib/api/store';
 import { trackMetaAddToCart, trackMetaViewContent } from '@/lib/meta-pixel-events';
 import { useQuery } from '@tanstack/react-query';
@@ -55,6 +56,10 @@ export function ProductDetailClient({
         related={related}
       />
     );
+  }
+
+  if (themeSkinForStore(store) === 'bloom-craft') {
+    return <BloomProductDetail product={product} related={related} />;
   }
 
   const isDecor = theme === 'home-decor';

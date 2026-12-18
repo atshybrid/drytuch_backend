@@ -30,7 +30,7 @@ export default async function ReturnsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
+    <div className="info-page mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
       <h1 className="font-display text-2xl text-forest sm:text-4xl">Returns &amp; Exchanges</h1>
       <p className="mt-2 text-sm text-muted">
         Last updated: {new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}

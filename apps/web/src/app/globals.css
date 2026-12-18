@@ -2958,6 +2958,399 @@ html[data-store-skin='bloom-craft'] .shop-product-bg {
   .bloom-sheet, .bloom-scrim { animation: none; }
 }
 
+/* ─── Bloom: delivery ribbon, comparison, footer, help bot ─── */
+.bloom-ribbon {
+  border-bottom: 1px solid var(--bloom-line);
+  background: var(--bloom-ink);
+  color: #fff;
+}
+.bloom-ribbon-track {
+  display: flex;
+  max-width: 72rem;
+  margin: 0 auto;
+  gap: 1.5rem;
+  overflow-x: auto;
+  padding: 0.55rem 1rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  scrollbar-width: none;
+  justify-content: center;
+}
+.bloom-ribbon-track::-webkit-scrollbar { display: none; }
+@media (max-width: 640px) { .bloom-ribbon-track { justify-content: flex-start; gap: 1.1rem; } }
+.bloom-ribbon-item { display: inline-flex; align-items: center; gap: 0.45rem; }
+.bloom-live-dot {
+  position: relative;
+  height: 0.5rem;
+  width: 0.5rem;
+  border-radius: 999px;
+  background: #4ade80;
+}
+.bloom-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: bloom-ping 1.8s ease-out infinite;
+}
+@keyframes bloom-ping { to { transform: scale(2.6); opacity: 0; } }
+
+.bloom-hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  font-size: 0.85rem;
+  color: var(--bloom-muted);
+}
+.bloom-hero-facts li { display: inline-flex; gap: 0.3rem; align-items: baseline; }
+.bloom-hero-facts strong { color: var(--bloom-ink); }
+
+/* Fresh vs pipe cleaner */
+.bloom-vs-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid var(--bloom-line);
+  background: #fff;
+}
+.bloom-vs-card figcaption { padding: 0.75rem 0.9rem 0.9rem; }
+.bloom-vs-stage {
+  display: flex;
+  aspect-ratio: 4 / 5;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: 1rem;
+}
+.bloom-vs-card.is-fresh .bloom-vs-stage { background: #eef2f4; }
+.bloom-vs-card.is-ours .bloom-vs-stage { background: var(--bloom-petal); padding: 0; }
+.bloom-vs-days {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--bloom-muted);
+}
+.bloom-vs-days span + span::before { content: '→ '; opacity: 0.5; }
+.bloom-vs-stamp {
+  position: absolute;
+  left: 0.6rem;
+  bottom: 0.6rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  background: var(--bloom-stem);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.5s ease 2.2s, transform 0.5s ease 2.2s;
+}
+.bloom-vs.is-in .bloom-vs-stamp { opacity: 1; transform: none; }
+
+.vs-petal { fill: #e0457b; transition: fill 2.4s ease 0.3s; }
+.vs-head {
+  transform-box: view-box;
+  transform-origin: 60px 52px;
+  transition: transform 2.4s cubic-bezier(0.5, 0, 0.4, 1) 0.3s;
+}
+.vs-plant {
+  transform-box: view-box;
+  transform-origin: 60px 106px;
+  transition: transform 2.4s cubic-bezier(0.5, 0, 0.4, 1) 0.3s;
+}
+.vs-leaf { transition: fill 2.4s ease 0.3s; }
+.vs-drop { fill: #e0457b; opacity: 0; }
+.bloom-vs.is-in .vs-petal { fill: #a98478; }
+.bloom-vs.is-in .vs-leaf { fill: #a4a06a; }
+.bloom-vs.is-in .vs-head { transform: rotate(62deg) translateY(4px); }
+.bloom-vs.is-in .vs-plant { transform: rotate(9deg); }
+.bloom-vs.is-in .vs-drop { animation: vs-fall 1.6s ease-in 1.6s forwards; }
+@keyframes vs-fall {
+  0% { opacity: 1; fill: #b98a7c; transform: translate(0, 0) rotate(0); }
+  100% { opacity: 0.9; fill: #a98478; transform: translate(14px, 92px) rotate(160deg); }
+}
+
+.bloom-vs-table {
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid var(--bloom-line);
+  background: #fff;
+}
+.bloom-vs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem 0.9rem;
+  padding: 0.8rem 0.95rem;
+  font-size: 0.85rem;
+  border-top: 1px solid var(--bloom-line);
+}
+.bloom-vs-row > span:first-child { grid-column: 1 / -1; }
+.bloom-vs-row.is-head { border-top: 0; background: var(--bloom-petal); font-weight: 700; font-size: 0.8rem; }
+@media (min-width: 768px) {
+  .bloom-vs-row { grid-template-columns: 1.1fr 1fr 1fr; }
+  .bloom-vs-row > span:first-child { grid-column: auto; }
+  .bloom-vs-row.is-head > span:first-child { display: block; }
+}
+.bloom-vs-cell { display: flex; gap: 0.4rem; align-items: flex-start; }
+.bloom-vs-cell.is-fresh { color: var(--bloom-muted); }
+.bloom-vs-cell.is-fresh svg { color: #b45454; margin-top: 2px; }
+.bloom-vs-cell.is-ours { font-weight: 600; }
+.bloom-vs-cell.is-ours svg { color: var(--bloom-stem); margin-top: 2px; }
+
+/* Delivery ways */
+.bloom-way {
+  padding: 1.1rem;
+  border-radius: 22px;
+  border: 1px solid var(--bloom-line);
+  background: #fff;
+}
+.bloom-way-icon {
+  display: inline-flex;
+  height: 2.75rem;
+  width: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+}
+.bloom-way.is-rose .bloom-way-icon { background: #fde4ee; color: var(--bloom-rose-deep); }
+.bloom-way.is-stem .bloom-way-icon { background: #e3f1e9; color: var(--bloom-stem); }
+.bloom-way.is-butter .bloom-way-icon { background: #fdf1cf; color: #8a6510; }
+
+/* Closing band */
+.bloom-closer {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  padding: 1.75rem 1.4rem;
+  background: var(--bloom-rose-deep);
+  color: #fff;
+}
+.bloom-closer-flower { position: absolute; right: -0.6rem; bottom: -0.6rem; height: 6rem !important; width: 6rem !important; opacity: 0.35; }
+.bloom-closer > :not(.bloom-closer-flower) { position: relative; }
+@media (min-width: 768px) { .bloom-closer { padding: 2.5rem; } .bloom-closer-flower { height: 9rem !important; width: 9rem !important; } }
+
+/* FAQ accordion (shared by home, /faq; neutral outside bloom) */
+.store-faq { border-top: 1px solid rgba(0, 0, 0, 0.1); }
+.store-faq-item { border-bottom: 1px solid rgba(0, 0, 0, 0.1); }
+.store-faq-item summary {
+  display: flex;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.95rem 0;
+  font-weight: 600;
+}
+.store-faq-item summary::-webkit-details-marker { display: none; }
+.store-faq-item summary::after {
+  content: '+';
+  flex-shrink: 0;
+  font-size: 1.3rem;
+  font-weight: 400;
+  line-height: 1;
+  transition: transform 200ms ease;
+}
+.store-faq-item[open] summary::after { transform: rotate(45deg); }
+.store-faq-item p { padding: 0 2rem 1rem 0; font-size: 0.92rem; opacity: 0.8; }
+
+/* Footer */
+.bloom-footer { background: #fff; border-top: 1px solid var(--bloom-line); }
+.bloom-foot-pill {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  background: var(--bloom-petal);
+}
+
+/* Help bot */
+.bloom-help-fab {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(4.75rem + env(safe-area-inset-bottom));
+  z-index: 45;
+  display: inline-flex;
+  height: 3.25rem;
+  min-width: 3.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  background: var(--bloom-ink);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 700;
+  box-shadow: 0 12px 30px -10px rgba(42, 22, 34, 0.55);
+}
+@media (min-width: 768px) { .bloom-help-fab { bottom: 1.5rem; right: 1.5rem; } }
+.bloom-help-panel {
+  position: fixed;
+  inset: auto 0.75rem calc(4.75rem + env(safe-area-inset-bottom)) 0.75rem;
+  z-index: 60;
+  display: flex;
+  max-height: min(34rem, calc(100dvh - 7rem));
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--bloom-paper);
+  box-shadow: 0 24px 70px -20px rgba(42, 22, 34, 0.55);
+  animation: bloom-sheet-up 220ms cubic-bezier(0.2, 0.9, 0.3, 1.05);
+}
+@media (min-width: 768px) { .bloom-help-panel { left: auto; right: 1.5rem; bottom: 1.5rem; width: 23rem; } }
+.bloom-help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 0.7rem 0.85rem 1.1rem;
+  background: var(--bloom-ink);
+  color: #fff;
+}
+.bloom-help-head .bloom-icon-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.bloom-help-body { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: 0.55rem; }
+.bloom-help-msg {
+  max-width: 85%;
+  align-self: flex-start;
+  padding: 0.6rem 0.8rem;
+  border-radius: 16px 16px 16px 4px;
+  background: #fff;
+  border: 1px solid var(--bloom-line);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.bloom-help-msg.is-me {
+  align-self: flex-end;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--bloom-petal);
+  border-color: transparent;
+}
+.bloom-help-cta {
+  display: inline-block;
+  margin-top: 0.45rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  background: var(--bloom-wa);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.bloom-help-typing { opacity: 0.6; }
+.bloom-help-quick { display: flex; gap: 0.4rem; overflow-x: auto; padding: 0 1rem 0.6rem; scrollbar-width: none; }
+.bloom-help-quick::-webkit-scrollbar { display: none; }
+.bloom-help-quick .bloom-chip { flex-shrink: 0; white-space: nowrap; padding: 0.4rem 0.75rem; font-size: 0.8rem; }
+.bloom-help-form { display: flex; gap: 0.5rem; padding: 0.7rem; border-top: 1px solid var(--bloom-line); background: #fff; }
+
+/* Bloom product page */
+.bloom-pd-stage {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--bloom-petal);
+}
+.bloom-pd-off {
+  position: absolute;
+  left: 0.8rem;
+  top: 0.8rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  background: var(--bloom-rose);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.bloom-pd-thumb {
+  position: relative;
+  height: 4.25rem;
+  width: 4.25rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--bloom-petal);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+.bloom-pd-thumb.is-on { outline-color: var(--bloom-ink); }
+.bloom-pd-occasion {
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: var(--bloom-petal);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.bloom-pd-box {
+  padding: 1rem;
+  border-radius: 20px;
+  background: #fff;
+  border: 1px solid var(--bloom-line);
+  font-size: 0.92rem;
+}
+.bloom-pd-note {
+  padding: 1rem;
+  border-radius: 20px;
+  background: #fff4f8;
+  border: 1px dashed color-mix(in srgb, var(--bloom-rose) 45%, transparent);
+}
+.bloom-pd-trust {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.bloom-pd-trust li { display: flex; align-items: center; gap: 0.45rem; }
+.bloom-pd-trust svg { color: var(--bloom-stem); flex-shrink: 0; }
+.bloom-pd-specs { display: grid; gap: 0; font-size: 0.9rem; }
+.bloom-pd-specs > div {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--bloom-line);
+}
+.bloom-pd-specs dt { color: var(--bloom-muted); }
+.bloom-pd-care {
+  padding: 1rem;
+  border-radius: 20px;
+  background: #e3f1e9;
+}
+.bloom-pd-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(4rem + env(safe-area-inset-bottom));
+  z-index: 39;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  background: color-mix(in srgb, #fff 94%, transparent);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--bloom-line);
+}
+/* On product pages the help button sits above the buy bar */
+body:has(.bloom-pd-bar) .bloom-help-fab { bottom: calc(8.6rem + env(safe-area-inset-bottom)); }
+@media (min-width: 768px) { body:has(.bloom-pd-bar) .bloom-help-fab { bottom: 1.5rem; } .bloom-pd-bar { display: none; } }
+
+/* Info pages: clear the fixed Bloom app bar; adopt Bloom type when that skin is on */
+html[data-store-skin='bloom-craft'] .info-page { padding-top: calc(4.25rem + env(safe-area-inset-top) + 2rem); }
+.info-title { font-family: var(--font-display, inherit); font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.1; }
+.info-intro { margin-top: 0.6rem; opacity: 0.75; }
+.info-h2 { font-family: var(--font-display, inherit); font-size: 1.15rem; font-weight: 600; }
+.info-link { text-decoration: underline; text-underline-offset: 3px; }
+html[data-store-skin='bloom-craft'] .info-title,
+html[data-store-skin='bloom-craft'] .info-h2 { font-family: 'Young Serif', Georgia, serif; font-weight: 400; color: var(--bloom-ink); }
+html[data-store-skin='bloom-craft'] .info-link { color: var(--bloom-rose-deep); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bloom-live-dot::after, .bloom-help-panel { animation: none; }
+  .vs-petal, .vs-head, .vs-plant, .vs-leaf, .bloom-vs-stamp { transition: none; }
+  .bloom-vs.is-in .vs-drop { animation: none; opacity: 0; }
+}
+
 /* Store admin on laptops: light app-style sidebar, no second title bar */
 @media (min-width: 981px) {
   html[data-admin-theme] .nc-sidebar {

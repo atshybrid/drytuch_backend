@@ -16,9 +16,12 @@ import {
   occasionsFor,
   themeConfigOf,
   useBloomBooking,
-  whatsappNumber,
 } from '@/components/shop/bloom/bloom-booking';
 import { formatInr } from '@/lib/utils';
+import { storeFacts, storeFaq } from '@/lib/store-facts';
+import { StoreFaqList } from '@/components/shop/store-faq-list';
+import { BloomDeliveryRibbon, BloomDeliveryWays } from '@/components/shop/bloom/bloom-delivery';
+import { BloomVsFresh } from '@/components/shop/bloom/bloom-vs-fresh';
 
 const HERO_STEM = 'M10 300 C 40 220, 130 250, 120 170 S 40 80, 150 40';
 
@@ -46,9 +49,10 @@ export function BloomHome() {
   const customCfg = parseCustomOrderConfig(store?.customOrderConfig);
   const occasions = occasionsFor(store);
   const flowers = flowersFor(store);
-  const wa = whatsappNumber(store);
   const canBook = bookingEnabled(store);
   const brand = store?.brandName || store?.name || 'our studio';
+  const facts = storeFacts(store);
+  const faq = storeFaq(facts);
 
   const all = latest?.products ?? [];
   const { bouquets, others } = useMemo(() => {
@@ -85,9 +89,12 @@ export function BloomHome() {
   );
 
   return (
-    <div className="bloom-skin bloom-page pb-28 md:pb-16">
+    <div className="bloom-skin bloom-page">
+      <div className="pt-[calc(4.25rem+env(safe-area-inset-top))]">
+        <BloomDeliveryRibbon facts={facts} />
+      </div>
       {/* Hero */}
-      <section className="mx-auto grid max-w-6xl gap-6 px-4 pt-[calc(4.25rem+env(safe-area-inset-top)+1.25rem)] md:grid-cols-[1.05fr_1fr] md:items-center md:gap-12 md:px-8 md:pt-28">
+      <section className="mx-auto grid max-w-6xl gap-6 px-4 pt-6 md:grid-cols-[1.05fr_1fr] md:items-center md:gap-12 md:px-8 md:pt-14">
         <div className="relative z-10 md:order-1">
           <h1 className="bloom-display bloom-hero-title">
             {str(cfg.heroTitle) ?? 'Flowers that never wilt.'}
@@ -113,6 +120,19 @@ export function BloomHome() {
               </Link>
             )}
           </div>
+          <ul className="bloom-hero-facts mt-6">
+            {facts.sameDay ? (
+              <li>
+                <strong>Today</strong> in {facts.city ?? 'our city'}, if you order by {facts.sameDay.cutoff}
+              </li>
+            ) : null}
+            <li>
+              <strong>{facts.india.days} days</strong> anywhere in India
+            </li>
+            <li>
+              <strong>Years</strong> of colour, no water
+            </li>
+          </ul>
         </div>
 
         <div className="relative mx-auto w-full max-w-[22rem] md:order-2 md:max-w-[26rem]">
@@ -186,6 +206,13 @@ export function BloomHome() {
                 ))}
         </div>
       </section>
+
+      <BloomVsFresh
+        brand={brand}
+        image={bouquets.find((p) => p.image)?.image ?? heroImage}
+      />
+
+      <BloomDeliveryWays facts={facts} />
 
       {canBook ? (
         <>
@@ -287,76 +314,36 @@ export function BloomHome() {
         </section>
       ) : null}
 
-      {/* Why chenille */}
-      <section className="mx-auto mt-14 max-w-6xl px-4 md:px-8">
-        <ul className="grid gap-4 border-y border-[var(--bloom-line)] py-6 md:grid-cols-3">
-          {[
-            ['Lasts for years', 'No water, no fading petals. Dust it and it looks new.'],
-            ['No pollen', 'Safe to gift to anyone with flower allergies.'],
-            ['Bent by hand', 'Every stem is shaped one at a time, so no two are alike.'],
-          ].map(([t, d]) => (
-            <li key={t} className="flex gap-3">
-              <ChenilleFlower className="mt-0.5 h-7 w-7 shrink-0" color="var(--bloom-stem)" />
-              <div>
-                <p className="font-semibold">{t}</p>
-                <p className="text-sm text-[var(--bloom-muted)]">{d}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
+      {/* Questions */}
+      <section className="mx-auto mt-14 max-w-6xl px-4 md:px-8" aria-labelledby="bloom-faq">
+        <div className="flex items-baseline justify-between">
+          <h2 id="bloom-faq" className="bloom-display text-[1.5rem]">
+            Before you gift
+          </h2>
+          <Link href="/faq" className="bloom-link">
+            All questions
+          </Link>
+        </div>
+        <StoreFaqList items={faq.slice(0, 5)} className="store-faq mt-4" />
       </section>
 
-      {/* Footer */}
-      <footer className="mx-auto mt-10 max-w-6xl px-4 text-sm md:px-8">
-        <p className="bloom-display text-xl">{brand}</p>
-        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[var(--bloom-muted)]">
-          {wa ? (
-            <li>
-              <a
-                href={`https://wa.me/${wa}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bloom-link"
-              >
-                WhatsApp us
-              </a>
-            </li>
-          ) : null}
-          {store?.supportEmail ? (
-            <li>
-              <a href={`mailto:${store.supportEmail}`} className="bloom-link">
-                {store.supportEmail}
-              </a>
-            </li>
-          ) : null}
-          {store?.socialLinks?.instagram ? (
-            <li>
-              <a
-                href={store.socialLinks.instagram}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bloom-link"
-              >
-                Instagram
-              </a>
-            </li>
-          ) : null}
-          <li>
-            <Link href="/track" className="bloom-link">
-              Track order
-            </Link>
-          </li>
-          <li>
-            <Link href="/returns" className="bloom-link">
-              Returns
-            </Link>
-          </li>
-        </ul>
-        <p className="mt-4 text-xs text-[var(--bloom-muted)]">
-          {store?.codEnabled ? 'Cash on delivery available. ' : ''}
-          {store?.freeShippingMin ? `Free shipping over ${formatInr(store.freeShippingMin)}.` : ''}
-        </p>
-      </footer>
+      {/* Closing nudge */}
+      <section className="mx-4 mt-14 md:mx-auto md:max-w-6xl md:px-8">
+        <div className="bloom-closer">
+          <ChenilleFlower className="bloom-closer-flower h-14 w-14" color="#fff" center="var(--bloom-butter)" />
+          <h2 className="bloom-display text-[1.7rem] leading-tight text-white md:text-[2.2rem]">
+            Give flowers they get to keep.
+          </h2>
+          <p className="mt-2 max-w-md text-[0.95rem] text-white/85">
+            {facts.sameDay
+              ? `Order by ${facts.sameDay.cutoff} for today in ${facts.city ?? 'our city'}, or send it anywhere in India.`
+              : 'Send it anywhere in India, boxed and ready to give.'}
+          </p>
+          <Link href="/products" className="bloom-btn is-light mt-5">
+            Choose a bouquet
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }

@@ -41,6 +41,8 @@ export type StoreConfig = {
   themeKey?: string | null;
   businessType?: string | null;
   themeConfig?: Record<string, unknown> | null;
+  /** Same-day local delivery settings (public part). */
+  sameDay?: import('@/lib/store-facts').SameDayConfig | null;
 };
 
 export type StoreProduct = {
