@@ -134,7 +134,7 @@ export default function AdminBannersPage() {
   const banners = data?.banners ?? [];
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-4xl space-y-5">
       <AdminListHeader
         title="Banners"
         subtitle="Pictures on your shop's home page"

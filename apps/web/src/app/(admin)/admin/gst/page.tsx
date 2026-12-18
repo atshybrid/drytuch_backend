@@ -84,7 +84,7 @@ export default function AdminGstPage() {
     new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { month: 'long' });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <h1
           className="text-[1.75rem] font-bold leading-tight text-[var(--nc-ink)]"
@@ -214,7 +214,7 @@ export default function AdminGstPage() {
             Download GSTR-1 file (CSV)
           </button>
 
-          <ul className="adm-group min-[981px]:hidden">
+          <ul className="adm-group">
             {invoices.length === 0 ? (
               <li className="px-4 py-8 text-center text-sm text-muted">
                 No paid orders in these dates.
@@ -243,42 +243,6 @@ export default function AdminGstPage() {
               </li>
             ))}
           </ul>
-
-          <div className="hidden overflow-x-auto rounded-2xl border border-forest/10 bg-white/70 min-[981px]:block">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-forest/10 text-muted">
-                  <th className="px-4 py-3">Invoice</th>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Customer</th>
-                  <th className="px-4 py-3">Taxable</th>
-                  <th className="px-4 py-3">Tax</th>
-                  <th className="px-4 py-3">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.map((i) => (
-                  <tr key={String(i.id)} className="border-b border-forest/5">
-                    <td className="px-4 py-2.5 font-mono text-xs">{String(i.invoiceNo)}</td>
-                    <td className="px-4 py-2.5">{String(i.date).slice(0, 10)}</td>
-                    <td className="px-4 py-2.5">{String(i.customerName)}</td>
-                    <td className="px-4 py-2.5">{formatInr(Number(i.taxable))}</td>
-                    <td className="px-4 py-2.5">
-                      {formatInr(Number(i.cgst) + Number(i.sgst) + Number(i.igst))}
-                    </td>
-                    <td className="px-4 py-2.5 font-medium">{formatInr(Number(i.total))}</td>
-                  </tr>
-                ))}
-                {invoices.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-muted">
-                      No paid orders in these dates
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
         </>
       )}
     </div>

@@ -126,7 +126,7 @@ export default function AdminSuppliersPage() {
   const locations = locData?.locations ?? [];
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-3xl space-y-5">
       <AdminListHeader
         title="Suppliers"
         subtitle="Vendors who pack and ship some of your products for you"

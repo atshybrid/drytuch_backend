@@ -215,7 +215,7 @@ export default function AdminCategoriesPage() {
   const lockParent = Boolean(editId && childrenOf.get(editId)?.length);
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-3xl space-y-5">
       <AdminListHeader
         title="Categories"
         subtitle={

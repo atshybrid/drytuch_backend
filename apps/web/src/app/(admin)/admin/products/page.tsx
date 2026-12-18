@@ -73,6 +73,7 @@ export default function AdminProductsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showInactive, setShowInactive] = useState(false);
   const [query, setQuery] = useState('');
+  const [tableView, setTableView] = useState(false);
   const [filter, setFilter] = useState<'all' | 'low' | 'hidden' | 'featured'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -564,7 +565,7 @@ export default function AdminProductsPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className={cn('mx-auto space-y-5', !tableView && 'max-w-3xl')}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1
@@ -588,6 +589,16 @@ export default function AdminProductsPage() {
               {bulkRemove.isPending ? 'Deleting…' : `Delete selected (${selected.size})`}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setTableView((v) => !v);
+              setSelected(new Set());
+            }}
+            className="hidden rounded-full border border-[var(--nc-line)] bg-[var(--nc-panel)] px-4 py-2.5 text-sm font-medium min-[981px]:inline-flex"
+          >
+            {tableView ? 'List view' : 'Table view'}
+          </button>
           <button
             type="button"
             onClick={async () => {
@@ -684,7 +695,7 @@ export default function AdminProductsPage() {
       </div>
 
       {/* Phone: app-style list — tap a product to edit */}
-      <ul className="adm-group mb-24 min-[981px]:mb-0 min-[981px]:hidden">
+      <ul className={cn('adm-group mb-24 min-[981px]:mb-0', tableView && 'min-[981px]:hidden')}>
         {isLoading ? (
           <li className="px-4 py-8 text-center text-sm text-muted">Loading products…</li>
         ) : null}
@@ -746,7 +757,12 @@ export default function AdminProductsPage() {
         })}
       </ul>
 
-      <div className="hidden overflow-x-auto rounded-2xl border border-forest/10 bg-white/60 min-[981px]:block">
+      <div
+        className={cn(
+          'hidden overflow-x-auto rounded-2xl border border-forest/10 bg-white/60',
+          tableView && 'min-[981px]:block',
+        )}
+      >
         <table className="w-full min-w-[720px] text-left text-sm">
           <thead className="border-b border-forest/10 text-xs uppercase tracking-wider text-muted">
             <tr>
