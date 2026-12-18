@@ -33,8 +33,10 @@ export function sanitizePrismaText(
   input: string | null | undefined,
 ): string | undefined {
   if (input == null) return undefined;
+  // Drop only lone surrogate halves. The look-behind must come before the low half,
+  // otherwise it checks the low half itself and strips the second half of every emoji.
   const cleaned = input.replace(
-    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|[\uDC00-\uDFFF](?<![\uD800-\uDBFF])/g,
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
     '',
   );
   return cleaned;
