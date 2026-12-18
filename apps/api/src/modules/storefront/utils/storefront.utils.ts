@@ -49,6 +49,24 @@ export function truncatePrismaText(input: string, maxChars: number): string {
   return chars.slice(0, maxChars).join('');
 }
 
+/** Remove markdown bold/italic markers (** __) that AI copy sometimes leaves in names and SEO text. */
+export function stripMarkdownMarks(input: string): string {
+  return input.replace(/\*\*|__/g, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * Plain text for Google Shopping / Meta catalog: no markdown marks and no emoji or pictographs
+ * (Google rejects "gimmicky" symbols in titles). Cut by code points so nothing is split.
+ */
+export function feedText(input: string | null | undefined, maxChars: number): string {
+  const plain = stripMarkdownMarks(sanitizePrismaText(input ?? '') ?? '')
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .trim();
+  return truncatePrismaText(plain, maxChars).trim();
+}
+
 export function sanitizeJsonStringList(
   items: string[] | null | undefined,
 ): string[] {

@@ -1,3 +1,4 @@
+import { feedText } from '../utils/storefront.utils';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../common/prisma/prisma.service';
@@ -46,9 +47,10 @@ export class StoreGoogleFeedService {
               : '';
         const availability = p.stock > 0 ? 'in_stock' : 'out_of_stock';
         const price = `${Number(p.price).toFixed(2)} ${currency}`;
-        const title = this.escapeXml(p.metaTitle || p.name);
+        // Product name (not the 70-char meta title): Google allows 150 chars, no emoji or markdown.
+        const title = this.escapeXml(feedText(p.name || p.metaTitle, 150));
         const description = this.escapeXml(
-          (p.metaDescription || p.description || p.name).slice(0, 5000),
+          feedText(p.description || p.metaDescription || p.name, 5000),
         );
 
         return `

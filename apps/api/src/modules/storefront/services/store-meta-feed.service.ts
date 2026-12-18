@@ -1,3 +1,4 @@
+import { feedText } from '../utils/storefront.utils';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../common/prisma/prisma.service';
@@ -65,8 +66,8 @@ export class StoreMetaFeedService {
 
       return [
         this.csv(p.id),
-        this.csv(p.metaTitle || p.name),
-        this.csv((p.metaDescription || p.description || p.name).slice(0, 5000)),
+        this.csv(feedText(p.name || p.metaTitle, 150)),
+        this.csv(feedText(p.description || p.metaDescription || p.name, 5000)),
         this.csv(availability),
         this.csv('new'),
         this.csv(price),

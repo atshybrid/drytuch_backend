@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../common/prisma/prisma.service';
-import { mapProduct } from '../utils/storefront.utils';
+import { mapProduct, stripMarkdownMarks, truncatePrismaText } from '../utils/storefront.utils';
 import { StorefrontTenantService } from './storefront-tenant.service';
 
 export type SeoPack = {
@@ -223,6 +223,7 @@ export class StoreSeoService {
   private enforceBrand(pack: SeoPack, brand: string): SeoPack {
     const scrub = (s: string) => {
       if (!s) return '';
+      s = stripMarkdownMarks(s);
       if (/drytuch/i.test(brand)) return s;
       return s
         .replace(/\bDryTuch\b/gi, brand)
@@ -231,8 +232,8 @@ export class StoreSeoService {
     return {
       ...pack,
       description: scrub(pack.description ?? ''),
-      metaTitle: scrub(pack.metaTitle ?? '').slice(0, 70),
-      metaDescription: scrub(pack.metaDescription ?? '').slice(0, 180),
+      metaTitle: truncatePrismaText(scrub(pack.metaTitle ?? ''), 70),
+      metaDescription: truncatePrismaText(scrub(pack.metaDescription ?? ''), 180),
       seoKeywords: (pack.seoKeywords ?? []).map(scrub),
       tags: (pack.tags ?? []).map(scrub),
     };
