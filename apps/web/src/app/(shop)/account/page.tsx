@@ -29,22 +29,18 @@ import { themeIdForStore } from '@/lib/store-theme';
 import { HexBeeAppLayout } from '@/components/shop/hexbee/HexBeeAppLayout';
 import { useReorderOrder } from '@/lib/reorder-cart';
 import type { StoreOrder } from '@/lib/api/types';
+import { CustomerOrderProgress } from '@/components/shop/customer-order-progress';
+import { customerOrderStatus, type CustomerOrderTone } from '@/lib/customer-order-status';
 
 const fieldClass =
   'mt-1.5 w-full rounded-2xl border-0 bg-[#F7F3EE] px-4 py-3 text-[15px] text-forest outline-hidden ring-1 ring-forest/10 transition placeholder:text-muted/70 focus:bg-white focus:ring-2 focus:ring-forest/20';
 
-function paymentToneClass(tone?: StoreOrder['paymentStatusTone']) {
-  switch (tone) {
-    case 'ok':
-      return 'bg-leaf/15 text-forest';
-    case 'warn':
-      return 'bg-sun/20 text-forest-deep';
-    case 'bad':
-      return 'bg-red-50 text-red-700';
-    default:
-      return 'bg-meadow text-muted';
-  }
-}
+const STATUS_PILL: Record<CustomerOrderTone, string> = {
+  wait: 'bg-amber-100 text-amber-950',
+  progress: 'bg-meadow text-forest',
+  done: 'bg-leaf/15 text-forest',
+  off: 'bg-red-50 text-red-700',
+};
 
 function OrderCard({ order, defaultOpen }: { order: StoreOrder; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen ?? false);
@@ -57,11 +53,12 @@ function OrderCard({ order, defaultOpen }: { order: StoreOrder; defaultOpen?: bo
     order.items.length === 1
       ? order.items[0]?.name
       : `${order.items.length} pieces`;
+  const status = customerOrderStatus(order);
   const canReorder =
-    order.paymentStatus === 'PAID' &&
     order.status !== 'CANCELLED' &&
+    status.step >= 0 &&
     order.items.some((i) => i.productId || i.slug);
-  const unpaid = order.paymentStatus !== 'PAID' && order.status !== 'CANCELLED';
+  const unpaid = status.label === 'Waiting for payment';
 
   async function handleReorder(goCheckout = false) {
     setReordering(true);
@@ -129,11 +126,11 @@ function OrderCard({ order, defaultOpen }: { order: StoreOrder; defaultOpen?: bo
             </p>
             <span
               className={cn(
-                'rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider',
-                paymentToneClass(order.paymentStatusTone),
+                'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                STATUS_PILL[status.tone],
               )}
             >
-              {order.paymentStatus === 'PAID' ? order.status : 'Unpaid'}
+              {status.label}
             </span>
           </div>
           <ChevronDown
@@ -144,6 +141,7 @@ function OrderCard({ order, defaultOpen }: { order: StoreOrder; defaultOpen?: bo
 
         {open ? (
           <div className="mt-4 space-y-3 border-t border-forest/6 pt-4">
+            <CustomerOrderProgress order={order} />
             <ul className="space-y-2">
               {order.items.map((item, idx) => (
                 <li

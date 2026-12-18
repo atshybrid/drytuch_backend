@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CreditCard, Package } from 'lucide-react';
+import { CreditCard, MapPin, MessageCircle, Package, Truck } from 'lucide-react';
 import { storeApi } from '@/lib/api/store';
 import type { StoreOrder } from '@/lib/api/types';
 import { formatInr, cn } from '@/lib/utils';
@@ -15,19 +15,12 @@ import { trackMetaPurchase } from '@/lib/meta-pixel-events';
 import { clearPendingCheckout } from '@/lib/pending-checkout';
 import { themeIdForStore } from '@/lib/store-theme';
 import { HexBeeAppLayout } from '@/components/shop/hexbee/HexBeeAppLayout';
-
-function paymentToneClass(tone?: StoreOrder['paymentStatusTone']) {
-  switch (tone) {
-    case 'ok':
-      return 'text-leaf';
-    case 'warn':
-      return 'text-sun';
-    case 'bad':
-      return 'text-red-600';
-    default:
-      return 'text-muted';
-  }
-}
+import { SafeImage } from '@/components/ui/safe-image';
+import { CustomerOrderProgress } from '@/components/shop/customer-order-progress';
+import {
+  customerPaymentLine,
+  customerTrackingLink,
+} from '@/lib/customer-order-status';
 
 function canPayAgain(order: StoreOrder) {
   return order.paymentStatus === 'PENDING' || order.paymentStatus === 'FAILED';
@@ -95,80 +88,143 @@ function OrderCard({
     }
   }
 
+  const trackLink = customerTrackingLink(order);
+  const sameDay = order.deliveryMethod === 'SAME_DAY';
+  const rider = order.courierMeta?.riderName
+    ? `${order.courierMeta.riderName}${order.courierMeta.riderPhone ? ` · ${order.courierMeta.riderPhone}` : ''}`
+    : null;
+  const supportDigits = String(store?.supportPhone ?? '').replace(/\D/g, '');
+  const waSupport =
+    supportDigits.length >= 10
+      ? `https://wa.me/${supportDigits.length === 10 ? `91${supportDigits}` : supportDigits}?text=${encodeURIComponent(
+          `Hi, I need help with my order ${order.orderNumber}.`,
+        )}`
+      : null;
+  const placed = new Date(order.createdAt).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  const row = 'flex justify-between gap-3';
+
   return (
-    <div className="mt-8 rounded-2xl border border-forest/10 bg-white/50 p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-display text-xl text-forest">{order.orderNumber}</p>
-          <p className="mt-1 text-sm text-muted">
-            {new Date(order.createdAt).toLocaleString()}
-          </p>
-        </div>
-        <div className="text-right text-sm">
-          <p className="font-medium text-forest">{order.status}</p>
-          <p className={cn('font-medium', paymentToneClass(order.paymentStatusTone))}>
-            {order.paymentStatusLabel || order.paymentStatus}
-          </p>
-          {order.delhiveryStatus ? (
-            <p className="mt-1 text-xs text-leaf">{order.delhiveryStatus}</p>
-          ) : null}
-        </div>
+    <div className="mt-8 space-y-3">
+      <div className="flex items-baseline justify-between gap-3 px-1">
+        <p className="font-display text-xl text-forest">{order.orderNumber}</p>
+        <p className="text-[12px] text-muted">{placed}</p>
       </div>
 
-      <ul className="mt-4 space-y-2 border-t border-forest/10 pt-4 text-sm">
-        {order.items.map((i, idx) => (
-          <li key={idx} className="flex justify-between gap-3">
-            <span className="min-w-0">
-              {i.name} × {i.quantity}
-            </span>
-            <span className="shrink-0 tabular-nums">{formatInr(i.price * i.quantity)}</span>
-          </li>
-        ))}
-      </ul>
+      <CustomerOrderProgress order={order} />
 
-      <div className="mt-4 flex justify-between font-semibold text-forest">
-        <span>Total</span>
-        <span>{formatInr(order.total)}</span>
-      </div>
-
-      {canPayAgain(order) ? (
-        <div className="mt-4 rounded-xl border border-sun/25 bg-sun/10 p-4">
-          <p className="text-sm font-semibold text-forest">Payment pending</p>
-          <p className="mt-1 text-[12px] text-muted">
-            Complete payment to confirm your order. We&apos;ll start processing once paid.
-          </p>
-          <button
-            type="button"
-            disabled={paying}
-            onClick={() => void onPayAgain()}
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full bg-forest py-3 text-sm font-semibold text-sand disabled:opacity-50"
-          >
-            <CreditCard size={16} />
-            {paying ? 'Opening payment…' : `Pay ${formatInr(order.total)}`}
-          </button>
-        </div>
+      {canPayAgain(order) && order.status !== 'CANCELLED' ? (
+        <button
+          type="button"
+          disabled={paying}
+          onClick={() => void onPayAgain()}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-forest py-3.5 text-sm font-semibold text-sand disabled:opacity-50"
+        >
+          <CreditCard size={16} />
+          {paying ? 'Opening payment…' : `Pay ${formatInr(order.total)}`}
+        </button>
       ) : null}
 
-      {order.paymentStatus === 'PAID' && order.trackingNumber ? (
-        <div className="mt-4 rounded-xl border border-forest/10 bg-meadow/20 p-4 text-sm">
-          <p className="font-semibold text-forest">Shipment tracking</p>
-          <p className="mt-1 font-mono text-forest">{order.trackingNumber}</p>
-          {order.trackingUrl ? (
+      {trackLink || order.trackingNumber || rider ? (
+        <div className="rounded-2xl bg-white p-4 text-sm shadow-sm ring-1 ring-forest/10">
+          <p className="flex items-center gap-2 font-semibold text-forest">
+            <Truck size={16} className="text-leaf" />
+            {sameDay ? 'Your rider' : 'Courier tracking'}
+          </p>
+          {rider ? <p className="mt-1 text-forest">{rider}</p> : null}
+          {order.trackingNumber && !sameDay ? (
+            <p className="mt-1 font-mono text-[13px] text-muted">{order.trackingNumber}</p>
+          ) : null}
+          {trackLink ? (
             <a
-              href={order.trackingUrl}
-              className="mt-3 inline-flex rounded-full bg-forest px-4 py-2 text-xs font-semibold text-sand"
+              href={trackLink}
               target="_blank"
               rel="noreferrer"
+              className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-forest px-4 py-2.5 text-[13px] font-semibold text-sand"
             >
-              Track on Delhivery →
+              {sameDay ? 'See rider on map' : 'Track parcel'}
             </a>
           ) : null}
         </div>
-      ) : order.paymentStatus === 'PAID' ? (
-        <div className="mt-4 flex items-center gap-2 rounded-xl bg-meadow/30 px-4 py-3 text-sm text-forest">
-          <Package size={16} className="text-leaf" />
-          <span>Order confirmed — we&apos;ll ship soon.</span>
+      ) : null}
+
+      <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-forest/10">
+        <ul className="space-y-2.5">
+          {order.items.map((i, idx) => (
+            <li key={i.id ?? idx} className="flex items-center gap-3">
+              <span className="relative size-12 shrink-0 overflow-hidden rounded-xl bg-[#F2EEE8]">
+                {i.image ? (
+                  <SafeImage src={i.image} alt="" fill fit="contain" />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center">
+                    <Package size={16} className="text-leaf" />
+                  </span>
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 text-[13px] font-medium text-forest">
+                  {i.name.replace(/\*\*/g, '')}
+                </span>
+                <span className="text-[11px] text-muted">Qty {i.quantity}</span>
+              </span>
+              <span className="shrink-0 text-[13px] font-semibold tabular-nums text-forest">
+                {formatInr(i.lineTotal ?? i.price * i.quantity)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-4 space-y-1.5 border-t border-forest/10 pt-3 text-[13px] text-muted">
+          <p className={row}>
+            <span>Items</span>
+            <span className="tabular-nums">{formatInr(order.subtotal)}</span>
+          </p>
+          {Number(order.discountAmount) > 0 ? (
+            <p className={row}>
+              <span>Discount{order.couponCode ? ` (${order.couponCode})` : ''}</span>
+              <span className="tabular-nums">−{formatInr(order.discountAmount)}</span>
+            </p>
+          ) : null}
+          <p className={row}>
+            <span>{sameDay ? 'Same-day delivery' : 'Delivery'}</span>
+            <span className="tabular-nums">
+              {Number(order.shippingFee) > 0 ? formatInr(order.shippingFee) : 'Free'}
+            </span>
+          </p>
+          <p className={cn(row, 'pt-1 text-[15px] font-semibold text-forest')}>
+            <span>Total</span>
+            <span className="tabular-nums">{formatInr(order.total)}</span>
+          </p>
+          <p className="pt-1 text-[12px]">{customerPaymentLine(order, formatInr)}</p>
         </div>
+      </div>
+
+      <div className="rounded-2xl bg-white p-4 text-sm shadow-sm ring-1 ring-forest/10">
+        <p className="flex items-center gap-2 font-semibold text-forest">
+          <MapPin size={16} className="text-leaf" />
+          Delivering to
+        </p>
+        <p className="mt-1 text-forest">{order.customerName}</p>
+        <p className="text-[13px] leading-relaxed text-muted">
+          {order.shippingAddress}
+          <br />
+          {order.shippingCity}, {order.shippingState} {order.shippingPincode}
+        </p>
+      </div>
+
+      {waSupport ? (
+        <a
+          href={waSupport}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center justify-center gap-2 rounded-full py-3 text-[13px] font-semibold text-forest ring-1 ring-forest/15"
+        >
+          <MessageCircle size={16} />
+          Need help? Chat on WhatsApp
+        </a>
       ) : null}
     </div>
   );
