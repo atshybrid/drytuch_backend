@@ -387,7 +387,14 @@ export class StoreSettingsService {
             }
           : {}),
         ...(dto.shippingTiers !== undefined
-          ? { shippingTiers: dto.shippingTiers }
+          ? {
+              shippingTiers: dto.shippingTiers.map((t) => ({
+                min: t.min,
+                max: t.max ?? null,
+                type: t.type,
+                ...(t.value != null ? { value: t.value } : {}),
+              })),
+            }
           : {}),
         ...(dto.whatsappEnabled != null
           ? { whatsappEnabled: dto.whatsappEnabled }

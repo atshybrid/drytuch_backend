@@ -719,6 +719,32 @@ export class ShipDelhiveryDto {
   shippingMode?: 'Surface' | 'Express';
 }
 
+/** One shipping tier row. A class (not an inline type) so the validation pipe keeps its fields. */
+export class ShippingTierDto {
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  min!: number;
+
+  @ApiPropertyOptional({ example: 999.99, nullable: true, description: 'null = no upper limit' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  max?: number | null;
+
+  @ApiProperty({ example: 'FULL', enum: ['FULL', 'PERCENT', 'FREE', 'FLAT'] })
+  @IsString()
+  @IsIn(['FULL', 'PERCENT', 'FREE', 'FLAT'])
+  type!: string;
+
+  @ApiPropertyOptional({ example: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  value?: number | null;
+}
+
 export class UpdateStoreSettingsDto {
   @ApiPropertyOptional({ example: 'DryTuch Store' })
   @IsOptional()
@@ -1026,12 +1052,9 @@ export class UpdateStoreSettingsDto {
   })
   @IsOptional()
   @IsArray()
-  shippingTiers?: Array<{
-    min: number;
-    max: number | null;
-    type: string;
-    value?: number;
-  }>;
+  @ValidateNested({ each: true })
+  @Type(() => ShippingTierDto)
+  shippingTiers?: ShippingTierDto[];
 
   @ApiPropertyOptional()
   @IsOptional()
