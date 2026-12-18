@@ -1,0 +1,35 @@
+/* HQ “News pulse” — extends command-center tokens */
+.fp-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.fp-hero{grid-column:span 12}
+.fp-kpi{grid-column:span 3}
+.fp-wide{grid-column:span 8}
+.fp-side{grid-column:span 4}
+.fp-half{grid-column:span 6}
+@media (max-width:900px){
+  .fp-kpi{grid-column:span 6}
+  .fp-wide,.fp-side,.fp-half{grid-column:span 12}
+}
+@media (max-width:520px){.fp-kpi{grid-column:span 12}}
+
+.fp-pay-row{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.fp-pay-item{display:grid;grid-template-columns:72px 1fr auto;align-items:center;gap:10px;font-size:12.5px}
+.fp-pay-bar{height:10px;border-radius:999px;background:var(--cc-surface-2);overflow:hidden;border:1px solid var(--cc-line)}
+.fp-pay-fill{height:100%;border-radius:999px;transition:width .6s cubic-bezier(.2,.85,.2,1)}
+.fp-pay-fill.cash{background:var(--cc-s1)}
+.fp-pay-fill.upi{background:var(--cc-s3)}
+.fp-pay-fill.card{background:var(--cc-s2)}
+.fp-pay-fill.other{background:var(--cc-s4)}
+
+.fp-branch-list{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow:auto}
+.fp-branch-row{display:grid;grid-template-columns:minmax(0,1fr) 1fr auto;gap:10px;align-items:center;font-size:12.5px}
+.fp-branch-bar{height:8px;border-radius:999px;background:var(--cc-surface-2);overflow:hidden}
+.fp-branch-fill{height:100%;background:linear-gradient(90deg,var(--cc-brand),var(--cc-s1));border-radius:999px}
+
+.fp-donut-wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap;justify-content:center;padding:8px 0}
+.fp-donut-legend{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--cc-ink-2)}
+.fp-donut-legend span{display:inline-flex;align-items:center;gap:8px}
+.fp-donut-legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+
+.fp-att-ring{position:relative;width:120px;height:120px;margin-inline:auto}
+.fp-att-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;font-size:22px}
+.fp-att-sub{font-size:11px;font-weight:500;color:var(--cc-muted)}

@@ -1,0 +1,28 @@
+---
+description: Vedic Hivery POS/Sales UI — design tokens, flow, animation rules
+alwaysApply: true
+---
+# Vedic Hivery POS — rules
+Visual source of truth: `reference/hivery-pos.html` (open in browser, click through) + `reference/screens/*.png`. Match pixel-for-pixel in spirit: spacing, radius, colours, motion.
+
+## Tokens (use `ui.tsx` `T`; never hardcode hex elsewhere)
+bg #F3F6F1 · surface #FFF · ink #0E1D15 · muted #66786C · line #E2E9DF · honey #F0A92E (single accent) · honeyInk #3B2705 · leaf #2F6B47 · dock #13251B · bad #C23B2E.
+Fonts: Bricolage Grotesque (headings), Figtree (body), Noto Sans Telugu, IBM Plex Mono (receipt). Radius 16–30. Numbers tabular-nums.
+
+## Flow (exact order)
+1. PosHome: items grid (2-col) ⇄ list toggle, search, category chips, Sell|Bills segmented. Sticky CartBar springs up on first item.
+2. Tap CartBar → CustomerSheet (bottom sheet, search, add new, due badge).
+3. Review screen: swipe-to-remove lines, optional Discount (switch → animated expand; % or ₹), summary.
+4. PaymentSheet: Cash (received chips + change) / UPI (QR) / Card / Split. Success tick → `onPaid(bill)`.
+5. Print screen: thermal paper feeds row-by-row, printer buzz, tear wiggle; offline error state; Reprint/Share.
+6. Bills list: KPIs, filters, expandable bill cards, Reprint.
+
+## Animation rules
+Reanimated 3 only, UI-thread. Press = spring scale .96. Count-ups via animated TextInput. Stagger lists with FadeInDown. Sheets: SlideInDown spring. Haptics on add/select/pay. No JS-thread timers for motion.
+
+## Integration rules
+- Keep the app's existing navigation, API, auth, state and types. Only the presentation layer changes.
+- Replace sample data in `pos/store.tsx` (ITEMS, CUSTOMERS, bills) with the app's real hooks/API; keep reducer shape or adapt call sites.
+- Reuse existing theme/components if equivalent; map `T` to them rather than duplicating.
+- Printer: `pos/printer.ts` is an adapter; confirm API against the installed printer lib version. Telugu must print as image, not ESC/POS text. 58mm = 32 cols.
+- Don't add new dependencies beyond: reanimated, gesture-handler, svg, linear-gradient, lucide-react-native, expo-haptics, react-native-qrcode-svg.

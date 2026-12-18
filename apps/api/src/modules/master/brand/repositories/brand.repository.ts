@@ -17,10 +17,38 @@ export class BrandRepository {
     return this.prisma.brand.create({ data });
   }
 
-  findMany(skip: number, take: number, search?: string) {
+  async linkIndustry(brandId: string, industryId: string, createdBy?: string) {
+    return this.prisma.industryBrand.upsert({
+      where: {
+        industryId_brandId: { industryId, brandId },
+      },
+      create: { brandId, industryId, createdBy },
+      update: {},
+    });
+  }
+
+  async unlinkIndustry(brandId: string, industryId: string) {
+    return this.prisma.industryBrand.deleteMany({
+      where: { brandId, industryId },
+    });
+  }
+
+  findMany(
+    skip: number,
+    take: number,
+    search?: string,
+    industryCode?: string,
+  ) {
     return this.prisma.brand.findMany({
       where: {
         ...this.notDeleted,
+        ...(industryCode
+          ? {
+              industryBrands: {
+                some: { industry: { code: industryCode, deletedAt: null } },
+              },
+            }
+          : {}),
         ...(search && {
           OR: [
             { name: { contains: search, mode: 'insensitive' } },
@@ -28,16 +56,28 @@ export class BrandRepository {
           ],
         }),
       },
+      include: {
+        industryBrands: {
+          include: { industry: { select: { id: true, code: true, name: true } } },
+        },
+      },
       skip,
       take,
       orderBy: { name: 'asc' },
     });
   }
 
-  count(search?: string) {
+  count(search?: string, industryCode?: string) {
     return this.prisma.brand.count({
       where: {
         ...this.notDeleted,
+        ...(industryCode
+          ? {
+              industryBrands: {
+                some: { industry: { code: industryCode, deletedAt: null } },
+              },
+            }
+          : {}),
         ...(search && {
           OR: [
             { name: { contains: search, mode: 'insensitive' } },
@@ -49,7 +89,14 @@ export class BrandRepository {
   }
 
   findById(id: string) {
-    return this.prisma.brand.findFirst({ where: { id, ...this.notDeleted } });
+    return this.prisma.brand.findFirst({
+      where: { id, ...this.notDeleted },
+      include: {
+        industryBrands: {
+          include: { industry: { select: { id: true, code: true, name: true } } },
+        },
+      },
+    });
   }
 
   findByCode(code: string) {

@@ -1,82 +1,9 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ManufactureExpenseCategory, ManufactureSupplyBillStatus, Prisma } from '@gumasta/database';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { rowsToCsv } from './manufacturing-sales-print.util';
 import { ManufacturingFinanceService, DueReceivablesReportOpts } from './manufacturing-finance.service';
 import { DueReceivablesQueryDto } from './dto/manufacturing.dto';
-
-@Injectable()
-export class ManufacturingHrmService {
-  constructor(private readonly prisma: PrismaService) {}
-
-  async listEmployees(tenantId: string, activeOnly = true) {
-    const employees = await this.prisma.manufactureEmployee.findMany({
-      where: { tenantId, ...(activeOnly ? { isActive: true } : {}) },
-      orderBy: { fullName: 'asc' },
-    });
-    return { employees };
-  }
-
-  async createEmployee(
-    tenantId: string,
-    dto: {
-      fullName: string;
-      mobile?: string;
-      designation?: string;
-      department?: string;
-      roleCode?: string;
-      dailyWage?: number;
-      joinedAt?: string;
-    },
-  ) {
-    const count = await this.prisma.manufactureEmployee.count({ where: { tenantId } });
-    const employeeCode = `EMP-${String(count + 1).padStart(4, '0')}`;
-    const employee = await this.prisma.manufactureEmployee.create({
-      data: {
-        tenantId,
-        employeeCode,
-        fullName: dto.fullName.trim(),
-        mobile: dto.mobile?.trim(),
-        designation: dto.designation?.trim(),
-        department: dto.department?.trim(),
-        roleCode: dto.roleCode?.trim(),
-        dailyWage: dto.dailyWage,
-        joinedAt: dto.joinedAt ? new Date(dto.joinedAt) : undefined,
-      },
-    });
-    return { employee };
-  }
-
-  async updateEmployee(
-    tenantId: string,
-    id: string,
-    dto: Partial<{
-      fullName: string;
-      mobile: string;
-      designation: string;
-      department: string;
-      roleCode: string;
-      dailyWage: number;
-      isActive: boolean;
-    }>,
-  ) {
-    const existing = await this.prisma.manufactureEmployee.findFirst({ where: { id, tenantId } });
-    if (!existing) throw new NotFoundException('Employee not found');
-    const employee = await this.prisma.manufactureEmployee.update({
-      where: { id },
-      data: {
-        fullName: dto.fullName?.trim(),
-        mobile: dto.mobile?.trim(),
-        designation: dto.designation?.trim(),
-        department: dto.department?.trim(),
-        roleCode: dto.roleCode?.trim(),
-        dailyWage: dto.dailyWage,
-        isActive: dto.isActive,
-      },
-    });
-    return { employee };
-  }
-}
 
 @Injectable()
 export class ManufacturingExpenseService {

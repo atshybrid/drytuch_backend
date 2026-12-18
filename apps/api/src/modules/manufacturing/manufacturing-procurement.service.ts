@@ -7,6 +7,7 @@ import {
   AuditAction,
   ManufactureGrnStatus,
   ManufactureLotStatus,
+  ManufacturePoCategory,
   ManufacturePoStatus,
   ManufactureQcDecision,
   ManufactureSourceType,
@@ -31,7 +32,11 @@ export class ManufacturingProcurementService {
 
   async listPurchaseOrders(tenantId: string, limit = 50) {
     const orders = await this.prisma.manufacturePurchaseOrder.findMany({
-      where: { tenantId },
+      where: {
+        tenantId,
+        // Child-company IC-POs are fulfilled via plant dispatch / internal sales — not farmer GRN receive.
+        poCategory: { not: ManufacturePoCategory.INTER_COMPANY },
+      },
       include: { lines: { orderBy: { sortOrder: 'asc' } } },
       orderBy: { createdAt: 'desc' },
       take: limit,

@@ -1,0 +1,13 @@
+---
+description: Day Book screen — money in/out colors, transfer rule, data contract
+alwaysApply: true
+---
+# Day book rules
+- Source of truth: `reference/daybook/hivery-daybook.html` + PNGs. Code: `daybook/` (DayBookScreen.tsx, components/*, types.ts).
+- Colors are semantic and fixed: MONEY IN = green (`T.leaf` / `T.leafSoft`), MONEY OUT = red (`T.bad` / `T.badSoft`), internal TRANSFER = earth brown (`T.honey` / `T.warnSoft`). Amount signs: `+₹` green, `−₹` red, transfers unsigned brown. Never use red for in or green for out.
+- Transfers (cash deposit, counter handover) are ONE entry with from → to and both legs inside the expanded view. The backend usually stores two rows; the adapter must MERGE rows with the same `ref` into one `kind:'transfer'` entry. This is the "not listed twice" rule.
+- Totals: Money in/out cards can include or exclude internal transfers (switch). Net balance is identical either way. Default = include (matches the current app numbers). Do not change how the backend computes balances.
+- UI only. Keep the existing API, routes and PDF export. Map via ONE adapter (`useDayBookAdapter.example.ts`). `onOpenEntry` goes to the existing bill / expense detail.
+- Interactions: period switch (Today / 7 days / This month), tap In/Out card to filter, tap balance chip (Cash/Bank/UPI) to filter, type chips, tap row to expand. All filtering is in memory over `entries`; fetch more only via `onPeriodChange`.
+- Palette/tokens only from `ui.tsx` `T`. Money formatting via `inr()`. Tabular numerals for all amounts.
+- Motion: Reanimated 3 UI-thread. Keep staggered rise, count-up numbers, share bars growing, layout transitions on expand.

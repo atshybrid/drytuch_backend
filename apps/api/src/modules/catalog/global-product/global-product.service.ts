@@ -101,11 +101,20 @@ export class GlobalProductService {
     });
   }
 
-  async findAll(query: PaginationQueryDto, approvalStatus?: ProductApprovalStatus) {
+  async findAll(
+    query: PaginationQueryDto & { industryCode?: string },
+    approvalStatus?: ProductApprovalStatus,
+  ) {
     const { page, limit, skip } = parsePagination(query.page, query.limit);
     const [data, total] = await Promise.all([
-      this.globalProductRepository.findMany(skip, limit, query.search, approvalStatus),
-      this.globalProductRepository.count(query.search, approvalStatus),
+      this.globalProductRepository.findMany(
+        skip,
+        limit,
+        query.search,
+        approvalStatus,
+        query.industryCode,
+      ),
+      this.globalProductRepository.count(query.search, approvalStatus, query.industryCode),
     ]);
     return { data, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }

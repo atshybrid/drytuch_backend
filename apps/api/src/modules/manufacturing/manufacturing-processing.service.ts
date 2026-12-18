@@ -28,8 +28,14 @@ import {
 import {
   canMatchesFinishedProduct,
   compatibleBomIdsForFinishedProduct,
+  isBulkHoneyProductRef,
   loadHoneyLinkContext,
 } from './manufacturing-honey-link.util';
+import {
+  fgBatchTagFromProduct,
+  fgProductAlphaFromProduct,
+  nextFgProductionBatchNo,
+} from './manufacturing-fg-batch-no.util';
 
 @Injectable()
 export class ManufacturingProcessingService {
@@ -117,11 +123,73 @@ export class ManufacturingProcessingService {
     return `PK-${ym}-${String(count + 1).padStart(4, '0')}`;
   }
 
-  private async nextBatchNo(tenantId: string) {
-    const d = new Date();
-    const ym = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const count = await this.prisma.manufactureProductionBatch.count({ where: { tenantId } });
-    return `FG-${ym}-${String(count + 1).padStart(4, '0')}`;
+  private async nextBatchNo(
+    tenantId: string,
+    product: { code?: string | null; name?: string | null; tenantBrand?: { code: string } | null },
+  ) {
+    return nextFgProductionBatchNo(this.prisma, tenantId, {
+      brandTag: fgBatchTagFromProduct(product),
+      productAlpha: fgProductAlphaFromProduct(product),
+    });
+  }
+
+  private resolvePourLinkedFgIds(
+    dto: PourCanToTankDto,
+    existingLegacyId: string | null | undefined,
+    existingJunctionIds: string[],
+  ): string[] {
+    const fromDto = [
+      ...(dto.linkedFinishedProductIds ?? []),
+      ...(dto.linkedFinishedProductId ? [dto.linkedFinishedProductId] : []),
+    ].filter(Boolean);
+    const unique = [...new Set(fromDto)];
+    if (unique.length) return unique;
+    if (existingJunctionIds.length) return existingJunctionIds;
+    if (existingLegacyId) return [existingLegacyId];
+    return [];
+  }
+
+  private async linkedFgIdsForLots(tenantId: string, lotIds: string[]) {
+    const map = new Map<string, string[]>();
+    if (!lotIds.length) return map;
+    const rows = await this.prisma.manufactureTankLotLinkedFg.findMany({
+      where: { tenantId, tankLotId: { in: lotIds } },
+      select: { tankLotId: true, finishedProductId: true },
+    });
+    for (const r of rows) {
+      const list = map.get(r.tankLotId) ?? [];
+      list.push(r.finishedProductId);
+      map.set(r.tankLotId, list);
+    }
+    return map;
+  }
+
+  private async syncTankLotLinkedFgs(tenantId: string, lotId: string, productIds: string[]) {
+    const ids = [...new Set(productIds.filter(Boolean))];
+    await this.prisma.manufactureTankLotLinkedFg.deleteMany({
+      where: { tenantId, tankLotId: lotId },
+    });
+    if (ids.length) {
+      await this.prisma.manufactureTankLotLinkedFg.createMany({
+        data: ids.map((finishedProductId) => ({
+          tenantId,
+          tankLotId: lotId,
+          finishedProductId,
+        })),
+      });
+    }
+    await this.prisma.manufactureTankLot.update({
+      where: { id: lotId },
+      data: { linkedFinishedProductId: ids.length === 1 ? ids[0] : null },
+    });
+  }
+
+  private canMatchesAnyFinishedProduct(
+    can: { productId: string; honeyTypeName?: string | null },
+    fgIds: string[],
+    ctx: Awaited<ReturnType<typeof loadHoneyLinkContext>>,
+  ) {
+    return fgIds.some((id) => canMatchesFinishedProduct(can, id, ctx));
   }
 
   private mapTank(tank: {
@@ -150,6 +218,67 @@ export class ManufacturingProcessingService {
     };
   }
 
+  /** Human label for which raw honey is in a tank lot (product + can honey types). */
+  private async rawHoneyLabelsByLotId(
+    tenantId: string,
+    lots: Array<{ id: string; sourceProductId: string | null }>,
+  ): Promise<Map<string, { label: string; names: string[] }>> {
+    const out = new Map<string, { label: string; names: string[] }>();
+    if (!lots.length) return out;
+
+    const lotIds = lots.map((l) => l.id);
+    const fills = await this.prisma.manufactureTankFillEntry.findMany({
+      where: { tenantId, tankLotId: { in: lotIds } },
+      select: { tankLotId: true, canId: true },
+    });
+    const canIds = [...new Set(fills.map((f) => f.canId))];
+    const cans = canIds.length
+      ? await this.prisma.manufactureHoneyCan.findMany({
+          where: { tenantId, id: { in: canIds } },
+          select: { id: true, honeyTypeName: true, productId: true },
+        })
+      : [];
+    const canMap = new Map(cans.map((c) => [c.id, c]));
+
+    const productIds = [
+      ...new Set([
+        ...lots.map((l) => l.sourceProductId).filter(Boolean),
+        ...cans.map((c) => c.productId),
+      ]),
+    ] as string[];
+    const products = productIds.length
+      ? await this.prisma.tenantProduct.findMany({
+          where: { tenantId, id: { in: productIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const productMap = new Map(products.map((p) => [p.id, p.name]));
+
+    for (const lot of lots) {
+      const names = new Set<string>();
+      if (lot.sourceProductId) {
+        const n = productMap.get(lot.sourceProductId);
+        if (n) names.add(n);
+      }
+      for (const f of fills.filter((x) => x.tankLotId === lot.id)) {
+        const can = canMap.get(f.canId);
+        if (!can) continue;
+        if (can.honeyTypeName?.trim()) names.add(can.honeyTypeName.trim());
+        else {
+          const n = productMap.get(can.productId);
+          if (n) names.add(n);
+        }
+      }
+      const list = [...names];
+      if (!list.length) continue;
+      out.set(lot.id, {
+        names: list,
+        label: list.length === 1 ? list[0] : list.join(' + '),
+      });
+    }
+    return out;
+  }
+
   async listTanks(tenantId: string) {
     const tanks = await this.prisma.manufactureProcessingTank.findMany({
       where: { tenantId },
@@ -167,30 +296,53 @@ export class ManufacturingProcessingService {
         ? await this.prisma.manufactureTankLot.findMany({ where: { id: { in: lotIds } } })
         : [];
     const lotMap = new Map(lots.map((l) => [l.id, l]));
+    const linkedByLot = await this.linkedFgIdsForLots(tenantId, lotIds);
+    const honeyByLot = await this.rawHoneyLabelsByLotId(tenantId, lots);
     return {
-      tanks: tanks.map((t) => ({
-        ...this.mapTank(t),
-        warehouseName: whMap.get(t.warehouseId) ?? null,
-        remainingKg: Math.max(0, this.capacityKg(t) - Number(t.currentHoneyKg)),
-        activeLot: t.activeLotId
-          ? (() => {
-              const lot = lotMap.get(t.activeLotId!);
-              if (!lot) return null;
-              return {
-                ...lot,
-                totalKgSealed: Number(lot.totalKgSealed),
-                qtyRemainingKg: Number(lot.qtyRemainingKg),
-                avgCostPerKg: Number(lot.avgCostPerKg),
-              };
-            })()
-          : null,
-      })),
+      tanks: tanks.map((t) => {
+        const honeyMeta = t.activeLotId ? honeyByLot.get(t.activeLotId) : undefined;
+        return {
+          ...this.mapTank(t),
+          warehouseName: whMap.get(t.warehouseId) ?? null,
+          remainingKg: Math.max(0, this.capacityKg(t) - Number(t.currentHoneyKg)),
+          rawHoneyLabel: honeyMeta?.label ?? null,
+          rawHoneyNames: honeyMeta?.names ?? [],
+          activeLot: t.activeLotId
+            ? (() => {
+                const lot = lotMap.get(t.activeLotId!);
+                if (!lot) return null;
+                const hm = honeyByLot.get(lot.id);
+                const junctionIds = linkedByLot.get(lot.id) ?? [];
+                const linkedFinishedProductIds =
+                  junctionIds.length > 0
+                    ? junctionIds
+                    : lot.linkedFinishedProductId
+                      ? [lot.linkedFinishedProductId]
+                      : [];
+                return {
+                  ...lot,
+                  totalKgSealed: Number(lot.totalKgSealed),
+                  qtyRemainingKg: Number(lot.qtyRemainingKg),
+                  avgCostPerKg: Number(lot.avgCostPerKg),
+                  rawHoneyLabel: hm?.label ?? null,
+                  rawHoneyNames: hm?.names ?? [],
+                  linkedFinishedProductIds,
+                };
+              })()
+            : null,
+        };
+      }),
     };
   }
 
   async createTank(tenantId: string, dto: CreateProcessingTankDto, userId?: string) {
     const warehouse = await this.inventory.findWarehouse(tenantId, dto.warehouseId);
     if (!warehouse) throw new NotFoundException('Warehouse not found');
+    if (warehouse.warehouseKind !== 'FACTORY') {
+      throw new BadRequestException(
+        'Processing tanks must be on a factory godown (primary plant), not branch stores or depots.',
+      );
+    }
 
     const code = dto.tankCode.trim().toUpperCase();
     const existing = await this.prisma.manufactureProcessingTank.findFirst({
@@ -213,7 +365,8 @@ export class ManufacturingProcessingService {
     return { tank: this.mapTank(tank) };
   }
 
-  async listProcessableCans(tenantId: string, linkedFinishedProductId?: string) {
+  async listProcessableCans(tenantId: string, linkedFinishedProductIds?: string[]) {
+    const fgIds = [...new Set((linkedFinishedProductIds ?? []).filter(Boolean))];
     const cans = await this.prisma.manufactureHoneyCan.findMany({
       where: {
         tenantId,
@@ -227,9 +380,13 @@ export class ManufacturingProcessingService {
       take: 200,
     });
 
+    const ctx = await loadHoneyLinkContext(this.prisma, tenantId);
+
     let filtered = cans;
-    if (linkedFinishedProductId) {
-      const ctx = await loadHoneyLinkContext(this.prisma, tenantId);
+    let matchMode: 'all' | 'fg_linked' | 'fg_linked_multi' | 'no_bom_fallback' = 'all';
+    if (fgIds.length === 1) {
+      const linkedFinishedProductId = fgIds[0];
+      const bomIds = compatibleBomIdsForFinishedProduct(ctx, linkedFinishedProductId);
       filtered = cans.filter((c) =>
         canMatchesFinishedProduct(
           { productId: c.productId, honeyTypeName: c.honeyTypeName },
@@ -237,6 +394,27 @@ export class ManufacturingProcessingService {
           ctx,
         ),
       );
+      if (filtered.length === 0 && cans.length > 0 && bomIds.length === 0) {
+        const fgBrandId = ctx.brandIdByProductId.get(linkedFinishedProductId) ?? null;
+        filtered = fgBrandId
+          ? cans.filter((c) => {
+              const canBrand = ctx.brandIdByProductId.get(c.productId) ?? null;
+              return !canBrand || canBrand === fgBrandId;
+            })
+          : cans;
+        matchMode = 'no_bom_fallback';
+      } else {
+        matchMode = 'fg_linked';
+      }
+    } else if (fgIds.length > 1) {
+      filtered = cans.filter((c) =>
+        this.canMatchesAnyFinishedProduct(
+          { productId: c.productId, honeyTypeName: c.honeyTypeName },
+          fgIds,
+          ctx,
+        ),
+      );
+      matchMode = 'fg_linked_multi';
     }
 
     return {
@@ -245,10 +423,14 @@ export class ManufacturingProcessingService {
         netWeightKg: Number(c.netWeightKg),
         ratePerKg: c.ratePerKg ? Number(c.ratePerKg) : null,
         lineAmount: Number(c.lineAmount),
+        tenantBrandId: ctx.brandIdByProductId.get(c.productId) ?? null,
+        tenantBrandName: ctx.brandNameByProductId.get(c.productId) ?? null,
       })),
-      linkedFinishedProductId: linkedFinishedProductId ?? null,
+      linkedFinishedProductIds: fgIds,
+      linkedFinishedProductId: fgIds.length === 1 ? fgIds[0] : null,
       totalAvailable: cans.length,
       matchedCount: filtered.length,
+      matchMode,
     };
   }
 
@@ -325,27 +507,33 @@ export class ManufacturingProcessingService {
         })
       : null;
 
-    const linkedFgId =
-      dto.linkedFinishedProductId ??
-      existingLot?.linkedFinishedProductId ??
-      null;
+    const existingJunction = existingLot
+      ? (await this.linkedFgIdsForLots(tenantId, [existingLot.id])).get(existingLot.id) ?? []
+      : [];
 
-    if (!linkedFgId && !existingLot) {
-      throw new BadRequestException(
-        'Select finished goods product for this tank fill — rose petal tank cannot take ginger honey cans',
-      );
-    }
+    const linkedFgIds = this.resolvePourLinkedFgIds(
+      dto,
+      existingLot?.linkedFinishedProductId,
+      existingJunction,
+    );
 
-    if (linkedFgId) {
+    if (linkedFgIds.length) {
       const ctx = await loadHoneyLinkContext(this.prisma, tenantId);
-      if (!canMatchesFinishedProduct(can, linkedFgId, ctx)) {
+      const matches = this.canMatchesAnyFinishedProduct(can, linkedFgIds, ctx);
+      const anyBom = linkedFgIds.some((id) => compatibleBomIdsForFinishedProduct(ctx, id).length > 0);
+      if (!matches && anyBom) {
         const fgName =
-          (await this.prisma.tenantProduct.findUnique({
-            where: { id: linkedFgId },
-            select: { name: true },
-          }))?.name ?? 'selected finished goods';
+          linkedFgIds.length > 1
+            ? `${linkedFgIds.length} selected finished goods`
+            : (
+                await this.prisma.tenantProduct.findUnique({
+                  where: { id: linkedFgIds[0] },
+                  select: { name: true },
+                })
+              )?.name ?? 'selected finished goods';
+        const canLabel = can.honeyTypeName ?? can.canNo;
         throw new BadRequestException(
-          `This can does not match ${fgName} — pour only compatible raw honey cans`,
+          `${canLabel} does not match ${fgName}. Link the correct raw honey in BOM (Manufacturing → BOMs), or pour a compatible QC can.`,
         );
       }
     }
@@ -367,23 +555,35 @@ export class ManufacturingProcessingService {
           lotNo: null,
           status: ManufactureTankLotStatus.FILLING,
           sourceProductId: can.productId,
-          linkedFinishedProductId: linkedFgId,
+          linkedFinishedProductId: linkedFgIds.length === 1 ? linkedFgIds[0] : null,
           createdBy: userId,
         },
       });
       lotId = lot.id;
+      if (linkedFgIds.length) {
+        await this.syncTankLotLinkedFgs(tenantId, lotId, linkedFgIds);
+      }
     } else if (existingLot) {
       await this.prisma.manufactureTankLot.update({
         where: { id: existingLot.id },
         data: {
           sourceProductId: existingLot.sourceProductId ?? can.productId,
-          linkedFinishedProductId:
-            existingLot.linkedFinishedProductId ?? linkedFgId,
         },
       });
+      const nextIds = linkedFgIds.length ? linkedFgIds : existingJunction;
+      if (nextIds.length) {
+        await this.syncTankLotLinkedFgs(tenantId, existingLot.id, nextIds);
+      }
     }
 
     const costPerKg = can.ratePerKg ? Number(can.ratePerKg) : 0;
+
+    const rawLot = can.rawLotId
+      ? await this.prisma.manufactureRawLot.findFirst({
+          where: { id: can.rawLotId, tenantId },
+        })
+      : null;
+    const entryDate = new Date();
 
     await this.prisma.manufactureTankFillEntry.create({
       data: {
@@ -405,6 +605,31 @@ export class ManufacturingProcessingService {
         emptiedBy: userId,
       },
     });
+
+    if (rawLot?.warehouseId && can.variantId && honeyKg > 0) {
+      try {
+        await this.inventory.postProductionOut({
+          tenantId,
+          warehouseId: rawLot.warehouseId,
+          variantId: can.variantId,
+          quantityOut: honeyKg,
+          entryDate,
+          unitCost: costPerKg > 0 ? costPerKg : rawLot.unitCost ? Number(rawLot.unitCost) : undefined,
+          rawLotId: rawLot.id,
+          notes: `Can ${can.canNo} → tank ${tank.tankCode ?? tank.id} (processing)`,
+          createdBy: userId,
+        });
+        const remaining = Math.max(0, Number(rawLot.quantityRemaining) - honeyKg);
+        await this.prisma.manufactureRawLot.update({
+          where: { id: rawLot.id },
+          data: { quantityRemaining: remaining },
+        });
+      } catch (err) {
+        throw new BadRequestException(
+          err instanceof Error ? err.message : 'Could not post raw honey out of stock for this can',
+        );
+      }
+    }
 
     const updatedTank = await this.prisma.manufactureProcessingTank.update({
       where: { id: tank.id },
@@ -520,18 +745,42 @@ export class ManufacturingProcessingService {
     });
     const tankMap = new Map(tanks.map((t) => [t.id, t]));
 
+    const linkedByLot = await this.linkedFgIdsForLots(tenantId, lots.map((l) => l.id));
     const productIds = [
       ...new Set(
-        lots.flatMap((l) => [l.sourceProductId, l.linkedFinishedProductId].filter(Boolean) as string[]),
+        lots.flatMap((l) => {
+          const junction = linkedByLot.get(l.id) ?? [];
+          const fgIds =
+            junction.length > 0
+              ? junction
+              : l.linkedFinishedProductId
+                ? [l.linkedFinishedProductId]
+                : [];
+          return [l.sourceProductId, ...fgIds].filter(Boolean) as string[];
+        }),
       ),
     ];
     const products = productIds.length
       ? await this.prisma.tenantProduct.findMany({
           where: { id: { in: productIds } },
-          select: { id: true, name: true, code: true },
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            tenantBrandId: true,
+            tenantBrand: { select: { id: true, name: true } },
+          },
         })
       : [];
-    const productMap = new Map(products.map((p) => [p.id, p]));
+    const productMap = new Map(
+      products.map((p) => [
+        p.id,
+        {
+          ...p,
+          tenantBrandName: p.tenantBrand?.name ?? null,
+        },
+      ]),
+    );
 
     const ctx = await loadHoneyLinkContext(this.prisma, tenantId);
 
@@ -550,9 +799,36 @@ export class ManufacturingProcessingService {
         linkedFinishedProduct: l.linkedFinishedProductId
           ? productMap.get(l.linkedFinishedProductId)
           : null,
-        compatibleBomIds: l.linkedFinishedProductId
-          ? compatibleBomIdsForFinishedProduct(ctx, l.linkedFinishedProductId)
-          : [],
+        linkedFinishedProductIds: (() => {
+          const junction = linkedByLot.get(l.id) ?? [];
+          if (junction.length) return junction;
+          return l.linkedFinishedProductId ? [l.linkedFinishedProductId] : [];
+        })(),
+        linkedFinishedProducts: (() => {
+          const junction = linkedByLot.get(l.id) ?? [];
+          const ids =
+            junction.length > 0
+              ? junction
+              : l.linkedFinishedProductId
+                ? [l.linkedFinishedProductId]
+                : [];
+          return ids.map((id) => productMap.get(id)).filter(Boolean);
+        })(),
+        compatibleBomIds: (() => {
+          const junction = linkedByLot.get(l.id) ?? [];
+          const ids =
+            junction.length > 0
+              ? junction
+              : l.linkedFinishedProductId
+                ? [l.linkedFinishedProductId]
+                : [];
+          if (!ids.length) return [];
+          const bomSet = new Set<string>();
+          for (const id of ids) {
+            for (const b of compatibleBomIdsForFinishedProduct(ctx, id)) bomSet.add(b);
+          }
+          return [...bomSet];
+        })(),
       })),
     };
   }
@@ -677,17 +953,16 @@ export class ManufacturingProcessingService {
     });
     const buyMap = new Map(profiles.map((p) => [p.tenantProductId, Number(p.buyPrice ?? 0)]));
 
-    const productMap = new Map(
-      (
-        await this.prisma.tenantProduct.findMany({
-          where: { id: { in: productIds } },
-          select: { id: true, name: true },
-        })
-      ).map((p) => [p.id, p.name]),
-    );
+    const productRows = await this.prisma.tenantProduct.findMany({
+      where: { id: { in: productIds } },
+      select: { id: true, name: true, code: true },
+    });
+    const productMap = new Map(productRows.map((p) => [p.id, p.name]));
 
     const addPack = (productId: string | null, qty: number, perUnit?: number) => {
       if (!productId || qty <= 0) return;
+      const prod = productRows.find((p) => p.id === productId);
+      if (prod && isBulkHoneyProductRef(prod.name, prod.code)) return;
       const unit = buyMap.get(productId) ?? 0;
       const lineCost = unit * qty;
       packagingCost += lineCost;
@@ -752,6 +1027,16 @@ export class ManufacturingProcessingService {
   }
 
   async createPackingRun(tenantId: string, dto: CreatePackingRunDto, userId?: string) {
+    const wh = await this.prisma.warehouse.findFirst({
+      where: { id: dto.warehouseId, tenantId, deletedAt: null },
+    });
+    if (!wh) throw new NotFoundException('Warehouse not found');
+    if (wh.warehouseKind === 'BRANCH_STORE') {
+      throw new BadRequestException(
+        'Post FG to factory or depot warehouse only — retail branch stores are not allowed for packing',
+      );
+    }
+
     const preview = await this.previewPacking(
       tenantId,
       dto.bomId,
@@ -774,11 +1059,30 @@ export class ManufacturingProcessingService {
       where: { id: lot.tankId, tenantId },
     });
 
-    const variant = await this.prisma.tenantProductVariant.findFirst({
-      where: { tenantId, tenantProductId: bom.finishedProductId, deletedAt: null, isActive: true },
-      orderBy: { createdAt: 'asc' },
-    });
+    const variant = bom.finishedVariantId
+      ? await this.prisma.tenantProductVariant.findFirst({
+          where: {
+            id: bom.finishedVariantId,
+            tenantId,
+            tenantProductId: bom.finishedProductId,
+            deletedAt: null,
+            isActive: true,
+          },
+        })
+      : await this.prisma.tenantProductVariant.findFirst({
+          where: { tenantId, tenantProductId: bom.finishedProductId, deletedAt: null, isActive: true },
+          orderBy: { createdAt: 'asc' },
+        });
     if (!variant) throw new BadRequestException('Finished good variant not found');
+
+    const fgProduct = await this.prisma.tenantProduct.findFirst({
+      where: { id: bom.finishedProductId, tenantId },
+      select: {
+        code: true,
+        name: true,
+        tenantBrand: { select: { code: true, name: true } },
+      },
+    });
 
     const woCount = await this.prisma.manufactureWorkOrder.count({ where: { tenantId } });
     const d = new Date();
@@ -804,7 +1108,7 @@ export class ManufacturingProcessingService {
     const batch = await this.prisma.manufactureProductionBatch.create({
       data: {
         tenantId,
-        batchNo: await this.nextBatchNo(tenantId),
+        batchNo: await this.nextBatchNo(tenantId, fgProduct ?? { code: 'FG' }),
         workOrderId: wo.id,
         productId: bom.finishedProductId,
         variantId: variant.id,
@@ -910,6 +1214,46 @@ export class ManufacturingProcessingService {
       productionBatch: batch,
       preview,
       batchNo: batch.batchNo,
+      tankLotNo: lot.lotNo,
+      runNo: run.runNo,
+    };
+  }
+
+  /** Pack multiple FG recipes from the same sealed tank lot (multi-brand / multi-SKU in one session). */
+  async createPackingRunsBulk(
+    tenantId: string,
+    dto: { tankLotId: string; warehouseId: string; lines: Array<{ bomId: string; qtyBottles: number }> },
+    userId?: string,
+  ) {
+    if (!dto.lines.length) {
+      throw new BadRequestException('Add at least one packing line');
+    }
+    const results: Array<{
+      batchNo: string;
+      tankLotNo: string | null;
+      runNo: string;
+    }> = [];
+    for (const line of dto.lines) {
+      const row = await this.createPackingRun(
+        tenantId,
+        {
+          bomId: line.bomId,
+          tankLotId: dto.tankLotId,
+          warehouseId: dto.warehouseId,
+          qtyBottles: line.qtyBottles,
+        },
+        userId,
+      );
+      results.push({
+        batchNo: row.batchNo,
+        tankLotNo: row.tankLotNo,
+        runNo: row.runNo,
+      });
+    }
+    return {
+      tankLotId: dto.tankLotId,
+      lineCount: results.length,
+      runs: results,
     };
   }
 
@@ -934,9 +1278,23 @@ export class ManufacturingProcessingService {
     const productIds = boms.map((b) => b.finishedProductId);
     const products = await this.prisma.tenantProduct.findMany({
       where: { id: { in: productIds } },
-      select: { id: true, code: true, name: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        tenantBrandId: true,
+        tenantBrand: { select: { id: true, name: true } },
+      },
     });
-    const productMap = new Map(products.map((p) => [p.id, p]));
+    const productMap = new Map(
+      products.map((p) => [
+        p.id,
+        {
+          ...p,
+          tenantBrandName: p.tenantBrand?.name ?? null,
+        },
+      ]),
+    );
     const bomMap = new Map(
       boms.map((b) => [
         b.id,
@@ -1036,6 +1394,7 @@ export class ManufacturingProcessingService {
           bom: bomMap.get(r.bomId) ?? null,
           productName: bomMap.get(r.bomId)?.finishedProduct?.name ?? null,
           productCode: bomMap.get(r.bomId)?.finishedProduct?.code ?? null,
+          tenantBrandName: bomMap.get(r.bomId)?.finishedProduct?.tenantBrandName ?? null,
         };
       }),
     };

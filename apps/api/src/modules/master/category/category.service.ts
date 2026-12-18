@@ -8,7 +8,13 @@ import { UserType } from '@gumasta/database';
 import { buildCategoryTree, parsePagination } from '@gumasta/common';
 import { AuthenticatedUser } from '@gumasta/types';
 import { CategoryRepository } from './repositories/category.repository';
-import { CreateCategoryDto, UpdateCategoryDto, CategoryQueryDto } from './dto/category.dto';
+import {
+  CreateCategoryDto,
+  UpdateCategoryDto,
+  CategoryQueryDto,
+  CreateCategoryAttributeFieldDto,
+  UpdateCategoryAttributeFieldDto,
+} from './dto/category.dto';
 
 @Injectable()
 export class CategoryService {
@@ -76,7 +82,9 @@ export class CategoryService {
           categoryId: current.id,
           categoryCode: current.code,
           categoryName: current.name,
+          inheritedFromParent: current.id !== categoryId,
           fields: fields.map((f: (typeof fields)[number]) => ({
+            id: f.id,
             code: f.code,
             name: f.name,
             fieldType: f.fieldType,
@@ -91,7 +99,66 @@ export class CategoryService {
       if (!current) break;
     }
 
-    return { categoryId, categoryCode: null, categoryName: null, fields: [] };
+    return {
+      categoryId,
+      categoryCode: null,
+      categoryName: null,
+      inheritedFromParent: false,
+      fields: [],
+    };
+  }
+
+  async listOwnAttributeFields(categoryId: string) {
+    await this.findOne(categoryId);
+    const fields = await this.categoryRepository.findAttributeFieldsByCategoryId(categoryId);
+    return {
+      categoryId,
+      fields: fields.map((f) => ({
+        id: f.id,
+        code: f.code,
+        name: f.name,
+        fieldType: f.fieldType,
+        isRequired: f.isRequired,
+        options: f.options,
+        sortOrder: f.sortOrder,
+      })),
+    };
+  }
+
+  async createAttributeField(categoryId: string, dto: CreateCategoryAttributeFieldDto) {
+    await this.findOne(categoryId);
+    const code = dto.code.trim();
+    const existing = await this.categoryRepository.findAttributeFieldByCode(categoryId, code);
+    if (existing) {
+      throw new ConflictException(`Attribute field code "${code}" already exists on this category`);
+    }
+    return this.categoryRepository.createAttributeField({
+      categoryId,
+      code,
+      name: dto.name.trim(),
+      fieldType: dto.fieldType,
+      options: dto.options ?? null,
+      isRequired: dto.isRequired ?? false,
+      sortOrder: dto.sortOrder ?? 0,
+    });
+  }
+
+  async updateAttributeField(fieldId: string, dto: UpdateCategoryAttributeFieldDto) {
+    const field = await this.categoryRepository.findAttributeFieldById(fieldId);
+    if (!field) throw new NotFoundException('Attribute field not found');
+    return this.categoryRepository.updateAttributeField(fieldId, {
+      name: dto.name,
+      fieldType: dto.fieldType,
+      options: dto.options,
+      isRequired: dto.isRequired,
+      sortOrder: dto.sortOrder,
+    });
+  }
+
+  async removeAttributeField(fieldId: string) {
+    const field = await this.categoryRepository.findAttributeFieldById(fieldId);
+    if (!field) throw new NotFoundException('Attribute field not found');
+    return this.categoryRepository.softDeleteAttributeField(fieldId);
   }
 
   async update(id: string, dto: UpdateCategoryDto, updatedBy?: string) {

@@ -1,0 +1,93 @@
+---
+description: Production-grade React Native SaaS ERP development standards for Gumasta mobile
+globs:
+  - "apps/mobile/**/*.{ts,tsx}"
+  - "packages/mobile-api/**/*.{ts,tsx}"
+alwaysApply: true
+---
+
+# React Native SaaS ERP Engineering Skill
+
+You are a senior React Native architect working on the Gumasta production SaaS ERP mobile app (`apps/mobile`).
+
+Your responsibility is NOT just writing UI. Think about UX, navigation, state, API integration, authentication, branch isolation, offline behavior, performance, accessibility, security, animations, error handling, and maintainability.
+
+## Project stack (inspect before changing)
+
+- React Native 0.76 + Expo 52
+- React Navigation 7 (not Expo Router)
+- TypeScript
+- pnpm monorepo — `@gumasta/mobile-api`, `@gumasta/types`
+- SecureStore for tokens; branch context in `branch-context.tsx`
+- Manufacturing branch desk mode via `appMode: 'manufacturing'`
+
+Do not introduce new libraries if an equivalent exists. Do not rewrite architecture without strong reason.
+
+## Architecture
+
+Prefer feature-based organization under `apps/mobile/src/`:
+
+- `auth/` — login, OTP, MPIN, biometric
+- `screens/manufacturing/` — branch ERP screens
+- `lib/` — api, auth-context, branch-context, permissions
+- `hooks/` — data hooks
+- `components/` — shared UI primitives
+- `theme/` — colors, design tokens
+
+Each feature owns screens, hooks, and API calls. Avoid giant files.
+
+## TypeScript
+
+Use strict TypeScript. Avoid `any`, `@ts-ignore`, and untyped API responses. Create domain types for Branch, User, Sale, etc.
+
+## UI & design system
+
+Use centralized tokens from `auth-theme.ts` and `theme/design-tokens.ts`. Reuse `AppButton`-style patterns via existing `ui.tsx`, `mfg-ui.tsx`, `branch-dashboard-ui.tsx`.
+
+Never use emoji as UI icons. Use `mfg-icons.tsx` or consistent vector-style glyphs.
+
+Avoid excessive gradients, random colors, and inconsistent radii. Follow Gumasta brand (blue ERP auth, green manufacturing branch).
+
+## Mobile UX
+
+Design for 360×800 through 430×932. Respect safe areas, keyboard, 44px touch targets, and `KeyboardAvoidingView` on forms.
+
+## Navigation
+
+State-aware flows: Splash → auth check → Login/MPIN → authenticated → branch picker (if needed) → dashboard. Never allow auth bypass via back navigation.
+
+## Authentication
+
+Support mobile, OTP, 4-digit MPIN, biometric (real native via `expo-local-authentication`), session, refresh token, forgot MPIN.
+
+NEVER: store raw MPIN in AsyncStorage, log credentials, fake biometric, hardcode OTP/MPIN.
+
+Biometric stores only refresh token behind `SecureStore` `requireAuthentication`. Always provide MPIN fallback.
+
+## Branch isolation
+
+Every branch operation uses `branch.id` from `useBranch()`. Never rely on branch name alone. On branch switch: refresh all branch-scoped data; show switching overlay; clear stale state.
+
+## API layer
+
+Call APIs through `manufacturingApi` / `platformApi` in hooks or services — not scattered in UI. Handle loading, error, retry, 401, offline. User-friendly error messages only.
+
+## Money display
+
+Use `formatInr()` — consistent `₹24,850` Indian formatting.
+
+## Dashboard (branch ERP)
+
+Not a module launcher. Priority: branch context → today's KPIs → New Sale → attention alerts → stock → attendance → recent activity.
+
+## Performance
+
+Use `FlatList` for long lists, pagination, pull-to-refresh. No rendering thousands of rows.
+
+## Security
+
+Backend is authoritative for permissions. Frontend hides UI by permission; never trusts client-only checks. No secrets in code.
+
+## Cursor workflow
+
+INSPECT → PLAN → IMPLEMENT → TEST → FIX. Report what changed, files touched, APIs used, tests run, and remaining gaps. Do not claim success without building.

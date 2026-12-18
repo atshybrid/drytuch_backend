@@ -1,0 +1,103 @@
+---
+description: Gumasta mobile design system — colors, typography, spacing, auth & branch UI patterns
+globs:
+  - "apps/mobile/**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+# Gumasta React Native Design System
+
+Use these tokens for all new mobile screens. Match existing brand assets (`gumasta-erp-logo.png`).
+
+## Auth palette (ERP login)
+
+| Token | Value | Usage |
+|-------|-------|--------|
+| primary | `#1a56db` | Buttons, links, filled MPIN dots |
+| primaryDark | `#1e429f` | Pressed states |
+| navy | `#0f172a` | Headings |
+| muted | `#64748b` | Subtitles, labels |
+| surface | `#f8fafc` | Inputs, keypad keys |
+| border | `#e2e8f0` | Cards, inputs |
+| bg | `#ffffff` | Screen background |
+| error | `#dc2626` | Validation errors |
+
+## Manufacturing branch palette
+
+| Token | Value |
+|-------|-------|
+| primary | `#065f46` |
+| primaryDark | `#064e3b` |
+| bg | `#f0fdf4` |
+
+Use `useTheme()` from `ThemeContext` in branch screens.
+
+## Typography
+
+| Style | Size | Weight |
+|-------|------|--------|
+| screenTitle | 28 | 800 |
+| sectionTitle | 16–18 | 800 |
+| body | 15 | 400–500 |
+| label | 13 | 700 uppercase |
+| caption | 12 | 500–600 |
+| keypadDigit | 28 | 500 |
+
+Letter-spacing: -0.3 to -0.5 on large titles.
+
+## Spacing
+
+`4, 8, 12, 16, 20, 24, 32` — screen horizontal padding **24px**.
+
+## Radius
+
+| Element | Radius |
+|---------|--------|
+| card | 18–20 |
+| button | 14–16 |
+| input | 14 |
+| keypad key | 16 |
+
+## Shadows
+
+Subtle only: `shadowOpacity: 0.04–0.06`, `shadowRadius: 12–16`. No heavy glassmorphism.
+
+## Auth login screen (reference layout)
+
+```
+[Logo centered]                    [Need help?]
+Welcome back
+Enter your MPIN to continue
++91 ******4321  (masked mobile, tap Change)
+
+● ● ○ ○  (4 MPIN dots)
+
+[1] [2] [3]
+[4] [5] [6]
+[7] [8] [9]
+[◎] [0] [⌫]   ← biometric left, delete right
+
+Forgot MPIN?
+
+[ Use Biometric Login ]  ← full-width secondary button
+```
+
+- MPIN is **4 digits only**
+- Biometric uses real device auth; show button only when enrolled
+- Mobile + MPIN on same screen for returning users
+- Animations: 150–300ms fade/slide; shake on MPIN error
+
+## Branch dashboard cards
+
+White cards, 1px border, green accent for manufacturing. KPI grid 2×2. Primary CTA: filled green "New Sale". No emoji icons — use `MfgIcon`.
+
+## Components to reuse
+
+- `GumastaBrand` — logo
+- `AuthButton`, `AuthError`, `MpinDots`, `NumericKeypad` — auth
+- `BranchContextHeader`, `KpiGrid`, `PrimaryActions` — dashboard
+- `Screen`, `LoadingState`, `EmptyState` — layout states
+
+## Accessibility
+
+Min touch 44×44, `accessibilityRole`, `accessibilityLabel` on keypad keys, `accessibilityLiveRegion` on errors.

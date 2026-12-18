@@ -1,0 +1,81 @@
+---
+description: Local Postgres (Docker vs Mac), backups, and never wipe tenant data without explicit user consent
+alwaysApply: true
+---
+
+# Gumasta local database & manufacturing dev safety
+
+## One database per machine (non-negotiable)
+
+- **Exactly one active `DATABASE_URL`** in root `.env`. API, Prisma, seeds, and `make` targets all use it.
+- **Never assume** data exists without querying that URL. Docker and Mac Postgres are **separate disks** — data does not sync.
+- After changing `DATABASE_URL`, **restart API** (`pnpm dev:api`) and tell the user to re-login (JWT permissions are stale).
+
+### Recommended setup (repo default)
+
+| Item | Value |
+|------|--------|
+| Engine | **Docker** `gumasta-postgres` (`make up`) |
+| Host port | **5433** (not 5432 — avoids Homebrew Postgres clash) |
+| URL | `postgresql://postgres:postgres@localhost:5433/gumasta` |
+| `.env` | `POSTGRES_PORT=5433` |
+
+### Alternative (Mac Homebrew only)
+
+| Item | Value |
+|------|--------|
+| URL | `postgresql://<mac-user>@localhost:5432/gumasta` |
+| Rule | **Do not** map Docker Postgres to host **5432** at the same time |
+
+Use `bash scripts/local-industry-db.sh status` to show which DB name is active.
+
+## Agent / AI must NEVER run without explicit user request
+
+These **delete or replace** business data:
+
+- `make mfg-staging`, `make mfg-dev-ready`, `make mfg-staging-reset`
+- `infrastructure/local/mfg-staging-reset.sql`
+- `infrastructure/local/local-wipe-keep-owner-only.sql`
+- `infrastructure/coolify/daxinspace-reset-sample.sql`
+- `infrastructure/coolify/cofoods-manufacturing-reset-data.sql`
+- `scripts/mfg-prod-staging-remote.sh` / `mfg-prod-staging-seed.sh` (production wipe)
+- `make reset` (Docker `down -v` — **destroys volumes**)
+- `pnpm db:seed` on a DB that already has real tenant work (overwrites demo users)
+- `pnpm db:push --accept-data-loss` on production without backup
+
+## Before any risky local DB command
+
+1. Tell the user what will be **deleted vs kept**.
+2. Run **`make db-backup`** (or `bash scripts/db-backup.sh`) and confirm backup size **> 1 MB**.
+3. Prefer **additive** SQL migrations over reset scripts.
+
+## Deploy (production)
+
+- Normal deploy: `./infrastructure/coolify/deploy-remote.sh` — **no tenant DELETE**; pre-deploy `pg_dump` on server.
+- Never add wipe/seed SQL to `deploy-remote-body.sh`.
+- Wipe scripts require `CONFIRM_MFG_DATA_WIPE=YES` and a backup.
+
+## Manufacturing staging logins (after `db:seed-mfg-staging` / `mfg-dev-ready`)
+
+Web: `http://localhost:3100/manufacturing/login` (needs `pnpm dev:api` + `pnpm dev:web`).
+
+| Role | Mobile | MPIN |
+|------|--------|------|
+| **Owner (company admin)** | `9876543210` | `3210` |
+| Branch manager (mobile app) | `9876543299` | `3299` |
+| HR | `9876543218` | `3218` |
+
+Email/password (if used): `owner@vedichivery.demo` / `Staging@3210` (pattern `Staging@<mpin>` for staging users).
+
+**Custom branches (e.g. ND)** are not in seed — user creates via web; **do not run staging reset** after that without backup.
+
+## Mobile + API local
+
+- `apps/mobile/.env`: `EXPO_PUBLIC_API_HOST` = Mac LAN IP; `EXPO_PUBLIC_ANDROID_ADB_REVERSE=true` + `pnpm android:attach` for `:3000` and Metro.
+- Branch desk needs role permissions `manufacture.branch.sales|manage|stock_request` — apply `manual_branch_manager_role.sql` if branch manager sees "No branch assigned".
+
+## When user reports "data missing"
+
+1. Print active `DATABASE_URL` (host, port, db name only — no password).
+2. Check `manufacture` schema and `MANUFACTURING` tenant exist on **that** URL.
+3. Do **not** run `mfg-dev-ready` to "fix" — offer backup restore or manual re-entry.

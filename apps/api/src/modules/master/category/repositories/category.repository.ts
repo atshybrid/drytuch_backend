@@ -104,6 +104,76 @@ export class CategoryRepository {
     });
   }
 
+  findAttributeFieldById(id: string) {
+    return this.prisma.categoryAttributeField.findFirst({
+      where: { id, status: 'ACTIVE' },
+    });
+  }
+
+  findAttributeFieldByCode(categoryId: string, code: string) {
+    return this.prisma.categoryAttributeField.findFirst({
+      where: { categoryId, code, status: 'ACTIVE' },
+    });
+  }
+
+  createAttributeField(data: {
+    categoryId: string;
+    code: string;
+    name: string;
+    fieldType: string;
+    options?: string[] | null;
+    isRequired?: boolean;
+    sortOrder?: number;
+  }) {
+    return this.prisma.categoryAttributeField.create({
+      data: {
+        categoryId: data.categoryId,
+        code: data.code,
+        name: data.name,
+        fieldType: data.fieldType as never,
+        options: data.options ?? undefined,
+        isRequired: data.isRequired ?? false,
+        sortOrder: data.sortOrder ?? 0,
+      },
+    });
+  }
+
+  updateAttributeField(
+    id: string,
+    data: {
+      name?: string;
+      fieldType?: string;
+      options?: string[] | null;
+      isRequired?: boolean;
+      sortOrder?: number;
+    },
+  ) {
+    return this.prisma.categoryAttributeField.update({
+      where: { id },
+      data: {
+        ...(data.name != null ? { name: data.name } : {}),
+        ...(data.fieldType != null ? { fieldType: data.fieldType as never } : {}),
+        ...(data.options !== undefined
+          ? {
+              options:
+                data.options === null
+                  ? undefined
+                  : (data.options as unknown as object),
+            }
+          : {}),
+        ...(data.isRequired != null ? { isRequired: data.isRequired } : {}),
+        ...(data.sortOrder != null ? { sortOrder: data.sortOrder } : {}),
+      },
+    });
+  }
+
+  softDeleteAttributeField(id: string) {
+    return this.prisma.categoryAttributeField.update({
+      where: { id },
+      data: { status: 'INACTIVE' },
+    });
+  }
+
   findByIdWithParent(id: string) {
     return this.prisma.category.findFirst({
       where: { id, ...this.notDeleted },

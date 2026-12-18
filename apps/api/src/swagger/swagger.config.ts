@@ -8,6 +8,9 @@ export function buildSwaggerDocument() {
 
 **Base URL:** \`http://localhost:3000/api/v1\`  
 **Swagger:** \`http://localhost:3000/swagger\`  
+**OpenAPI JSON:** \`/swagger-json\` (import to Postman/Insomnia)  
+**Mobile integration guide:** \`docs/mobile-integration-guide.md\`  
+**Postman collection:** \`docs/postman/Gumasta-Mobile-API.postman_collection.json\`  
 **AI Service:** \`http://localhost:8000\` (must run separately)
 
 ---
@@ -19,7 +22,14 @@ POST /auth/login/mobile
 { "mobile": "9100100001", "mpin": "1001" }
 \`\`\`
 
-Copy \`data.tokens.accessToken\` → Swagger **Authorize** → paste token.
+## Demo Login (Spa & Salon — GlowSpa)
+
+\`\`\`
+POST /salon/auth/login
+{ "mobile": "9000099999", "mpin": "2468" }
+\`\`\`
+
+Copy \`data.tokens.accessToken\` or \`data.token\` → Swagger **Authorize** → paste token.
 
 ---
 
@@ -56,6 +66,15 @@ Tenant users: \`tenantId\` comes from JWT — no header needed.
 | Customer picker | \`GET /partners?search=&type=CUSTOMER&picker=true\` |
 | Fast items | \`GET /sales/fast-movers?limit=20&days=30\` |
 | Ask AI | \`POST /ai/assistant/ask\` |
+| **Spa & Salon login** | \`POST /salon/auth/login\` |
+| Salon dashboard | \`GET /salon/dashboard\` |
+| Service menu | \`GET /salon/services\` |
+| Day calendar | \`GET /salon/appointments?from=\` |
+| Book / walk-in | \`POST /salon/appointments\` |
+| GST checkout | \`POST /salon/invoices\` |
+| Customer CMS | \`GET /salon/clients\`, \`GET /salon/clients/:id\` |
+| Business insights | \`GET /salon/insights\` |
+| Public booking config | \`GET /salon/public/config?slug=\` |
 
 ---
 
@@ -86,6 +105,11 @@ Tenant users: \`tenantId\` comes from JWT — no header needed.
     .addTag('UOM', 'Units of measure')
     .addTag('GST', 'GST rates')
     .addTag('HSN', 'HSN codes')
+    .addTag('SAC', 'SAC codes — service GST (Spa & Salon)')
+    .addTag(
+      'Salon',
+      'Spa & Salon vertical — services, appointments, GST billing, customer CMS, packages. React Native ready.',
+    )
     .addTag('Territories', 'State → District → Mandal')
     .addTag('Tenants', 'Platform tenant management')
     .addTag('Industries', 'Industry master')

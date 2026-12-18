@@ -88,11 +88,18 @@ export class GlobalProductRepository {
     });
   }
 
-  findMany(skip: number, take: number, search?: string, approvalStatus?: ProductApprovalStatus) {
+  findMany(
+    skip: number,
+    take: number,
+    search?: string,
+    approvalStatus?: ProductApprovalStatus,
+    industryCode?: string,
+  ) {
     return this.prisma.globalProduct.findMany({
       where: {
         ...this.notDeleted,
         ...(approvalStatus && { approvalStatus }),
+        ...(industryCode ? { industry: { code: industryCode } } : {}),
         ...(search && {
           OR: [
             { name: { contains: search, mode: 'insensitive' } },
@@ -107,11 +114,12 @@ export class GlobalProductRepository {
     });
   }
 
-  count(search?: string, approvalStatus?: ProductApprovalStatus) {
+  count(search?: string, approvalStatus?: ProductApprovalStatus, industryCode?: string) {
     return this.prisma.globalProduct.count({
       where: {
         ...this.notDeleted,
         ...(approvalStatus && { approvalStatus }),
+        ...(industryCode ? { industry: { code: industryCode } } : {}),
         ...(search && {
           OR: [
             { name: { contains: search, mode: 'insensitive' } },

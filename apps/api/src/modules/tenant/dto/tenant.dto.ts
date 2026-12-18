@@ -76,6 +76,11 @@ export class CreateTenantDto {
 export class UpdateTenantDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @IsUUID()
+  industryId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   businessName?: string;
 
@@ -126,10 +131,146 @@ export class CreateBusinessUnitDto {
   code!: string;
 }
 
+export class CreateLegalEntityDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  legalName!: string;
+
+  @ApiPropertyOptional({
+    default: true,
+    description: 'true = GST registered (gstin required). false = unregistered small business.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isGstRegistered?: boolean;
+
+  @ApiPropertyOptional({ example: '37AABCR1234A1Z5' })
+  @ValidateIf((dto: CreateLegalEntityDto) => dto.isGstRegistered !== false)
+  @IsNotEmpty({ message: 'GSTIN is required for GST registered entities' })
+  @Transform(optionalString)
+  @Matches(GSTIN_REGEX, { message: 'Invalid GSTIN format' })
+  gstin?: string;
+
+  @ApiPropertyOptional({ example: 'AABCR1234A' })
+  @IsOptional()
+  @Transform(optionalString)
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(PAN_REGEX, { message: 'Invalid PAN format' })
+  pan?: string;
+
+  @ApiPropertyOptional({ description: '2-digit state code from GSTIN' })
+  @IsOptional()
+  @IsString()
+  stateCode?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  address?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  district?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  state?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  pincode?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  isPrimary?: boolean;
+}
+
+export class UpdateLegalEntityDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  legalName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isGstRegistered?: boolean;
+
+  @ApiPropertyOptional()
+  @ValidateIf((dto: UpdateLegalEntityDto) => dto.isGstRegistered === true)
+  @IsNotEmpty({ message: 'GSTIN is required when GST registered' })
+  @Transform(optionalString)
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(GSTIN_REGEX, { message: 'Invalid GSTIN format' })
+  gstin?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(optionalString)
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(PAN_REGEX, { message: 'Invalid PAN format' })
+  pan?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  stateCode?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  address?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  district?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  state?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  pincode?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isPrimary?: boolean;
+
+  @ApiPropertyOptional({ enum: EntityStatus })
+  @IsOptional()
+  @IsEnum(EntityStatus)
+  status?: EntityStatus;
+}
+
 export class CreateBranchDto {
   @ApiProperty()
   @IsUUID()
   businessUnitId!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  legalEntityId?: string;
 
   @ApiProperty()
   @IsString()

@@ -1,7 +1,10 @@
+import type { Prisma } from '@gumasta/database';
+
 export type MfgDealerKind = 'DEALER' | 'DISTRIBUTOR';
 
 export type MfgFinanceConfig = {
   enableOverdueInterest: boolean;
+  enableCashDiscount: boolean;
   defaultAnnualRate: number;
   graceDaysAfterDue: number;
   minInterestAmount: number;
@@ -12,10 +15,13 @@ export type MfgPartnerFinance = {
   interestSlabId: string | null;
   interestEnabled: boolean;
   dealerKind: MfgDealerKind | null;
+  /** Bonus trust points from interest settlements & good payment behaviour */
+  trustBonusPoints: number;
 };
 
 const DEFAULT_FINANCE_CONFIG: MfgFinanceConfig = {
   enableOverdueInterest: false,
+  enableCashDiscount: true,
   defaultAnnualRate: 18,
   graceDaysAfterDue: 0,
   minInterestAmount: 1,
@@ -35,6 +41,7 @@ export function parseFinanceConfig(raw: unknown): MfgFinanceConfig {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   return {
     enableOverdueInterest: o.enableOverdueInterest === true,
+    enableCashDiscount: o.enableCashDiscount !== false,
     defaultAnnualRate: pickNumber(o.defaultAnnualRate, DEFAULT_FINANCE_CONFIG.defaultAnnualRate, 0, 100),
     graceDaysAfterDue: Math.round(
       pickNumber(o.graceDaysAfterDue, DEFAULT_FINANCE_CONFIG.graceDaysAfterDue, 0, 365),
@@ -58,9 +65,17 @@ export function parseFinanceConfig(raw: unknown): MfgFinanceConfig {
 export function mergeFinanceConfig(
   existing: unknown,
   patch: Partial<MfgFinanceConfig>,
-): MfgFinanceConfig {
-  const base = parseFinanceConfig(existing);
-  return parseFinanceConfig({ ...base, ...patch });
+): Record<string, unknown> {
+  const root =
+    existing && typeof existing === 'object'
+      ? { ...(existing as Record<string, unknown>) }
+      : {};
+  const base = parseFinanceConfig(root);
+  const next = parseFinanceConfig({ ...base, ...patch });
+  return {
+    ...root,
+    ...next,
+  };
 }
 
 export function parsePartnerFinance(customProfile: unknown): MfgPartnerFinance {
@@ -84,11 +99,42 @@ export function parsePartnerFinance(customProfile: unknown): MfgPartnerFinance {
       : null,
     interestEnabled: o.interestEnabled !== false,
     dealerKind,
+    trustBonusPoints: Math.round(
+      pickNumber(o.trustBonusPoints, 0, -50, 50),
+    ),
   };
+}
+
+export function mergePartnerFinanceTrustBonus(
+  customProfile: unknown,
+  bonusDelta: number,
+): Prisma.InputJsonValue {
+  const root =
+    customProfile && typeof customProfile === 'object'
+      ? { ...(customProfile as Record<string, unknown>) }
+      : {};
+  const mfg =
+    root.mfgFinance && typeof root.mfgFinance === 'object'
+      ? { ...(root.mfgFinance as Record<string, unknown>) }
+      : {};
+  const current = pickNumber(mfg.trustBonusPoints, 0, -50, 50);
+  mfg.trustBonusPoints = Math.max(-50, Math.min(50, Math.round(current + bonusDelta)));
+  root.mfgFinance = mfg;
+  return root as Prisma.InputJsonValue;
 }
 
 export function partnerKindForScheme(
   dealerKind: MfgDealerKind | null,
 ): string | null {
   return dealerKind;
+}
+
+/** When partner has no dealer/distributor tag, schemes still apply (set kind on partner to restrict). */
+export function schemeMatchesPartnerKind(
+  schemePartnerKinds: string[],
+  partnerKind: string | null,
+): boolean {
+  if (!schemePartnerKinds.length) return true;
+  if (!partnerKind) return true;
+  return schemePartnerKinds.includes(partnerKind);
 }

@@ -2,20 +2,92 @@
   "expo": {
     "name": "Gumasta",
     "slug": "gumasta-mobile",
-    "version": "1.0.0",
+    "version": "1.0.13",
     "orientation": "portrait",
+    "icon": "./assets/app-icon.png",
     "scheme": "gumasta",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#0f172a",
+      "resizeMode": "cover"
+    },
     "ios": {
       "bundleIdentifier": "com.gumasta.mobile",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "icon": "./assets/app-icon.png"
     },
     "android": {
       "package": "com.gumasta.mobile",
+      "icon": "./assets/app-icon.png",
+      "permissions": [
+        "BLUETOOTH",
+        "BLUETOOTH_ADMIN",
+        "BLUETOOTH_CONNECT",
+        "BLUETOOTH_SCAN",
+        "ACCESS_FINE_LOCATION",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "POST_NOTIFICATIONS"
+      ],
       "adaptiveIcon": {
-        "backgroundColor": "#1a56db"
+        "foregroundImage": "./assets/adaptive-icon-foreground.png",
+        "backgroundColor": "#FFFFFF"
       }
-    }
+    },
+    "plugins": [
+      "./plugins/with-bluetooth-permissions.js",
+      "./plugins/with-notifee-maven.js",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Gumasta to use the camera for meal-pass QR codes and face attendance check-in."
+        }
+      ],
+      [
+        "react-native-vision-camera",
+        {
+          "cameraPermissionText": "Allow Gumasta to scan odometer readings inside the app.",
+          "enableMicrophonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/app-icon.png",
+          "color": "#1E3D2B",
+          "sounds": []
+        }
+      ],
+      "expo-asset",
+      "expo-font",
+      "expo-video",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Gumasta to verify you are at the branch when recording face attendance."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow Gumasta to take photos of expense receipts.",
+          "photosPermission": "Allow Gumasta to attach receipt photos from your gallery."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Allow Gumasta to hear your voice for AI billing."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Gumasta to hear your voice for the AI agent.",
+          "speechRecognitionPermission": "Allow Gumasta to turn your speech into text for Gumasta AI."
+        }
+      ]
+    ]
   }
 }

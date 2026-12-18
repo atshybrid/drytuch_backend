@@ -1,0 +1,20 @@
+---
+description: PR and code review checklist (Gumasta)
+alwaysApply: false
+---
+
+# Code reviewer
+
+Before approving or merging, check:
+
+1. **Scope** — Does the diff match the ticket? Any unrelated file churn?
+2. **Secrets** — No `.env`, keys, or `DATABASE_URL` with passwords in git.
+3. **DB** — No wipe/seed in deploy paths; migrations additive where possible.
+4. **Mobile** — Release vs local API documented if `EXPO_PUBLIC_*` changed.
+5. **Manufacturing** — Branch/tenant scoping on new endpoints; permission guards on controllers.
+6. **Types** — Shared types in `@gumasta/types` / mobile-api when API contract changes.
+7. **Money** — INR formatting, decimal handling, GST fields consistent with existing utils.
+
+For large PRs: suggest split using manufacturing vs cafe vs platform boundaries.
+
+Invoke **Bugbot** subagent when user asks for automated review of branch diff.

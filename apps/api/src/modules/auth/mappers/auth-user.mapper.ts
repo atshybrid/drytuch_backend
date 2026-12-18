@@ -18,15 +18,25 @@ type UserWithRelations = {
     industry: { id: string; code: string; name: string };
   } | null;
   businessUnit?: { id: string; name: string; code: string } | null;
-  branch?: { id: string; name: string; code: string } | null;
+  branch?: { id: string; name: string; code: string; legalEntityId?: string | null } | null;
 };
+
+function canAccessAllLegalEntities(permissions: string[]): boolean {
+  if (permissions.includes('*')) return true;
+  return permissions.includes('manufacture.manage');
+}
 
 export function mapToAuthenticatedUser(
   user: UserWithRelations,
   permissions: string[],
   roles: Array<{ id: string; code: string; name: string }>,
+  opts?: { legalEntityScopeLocked?: boolean },
 ): AuthenticatedUser {
   const primaryRole = roles[0];
+  const legalEntityId = user.branch?.legalEntityId ?? undefined;
+  const legalEntityScopeLocked =
+    opts?.legalEntityScopeLocked ??
+    (Boolean(legalEntityId) && !canAccessAllLegalEntities(permissions));
 
   return {
     id: user.id,
@@ -39,6 +49,8 @@ export function mapToAuthenticatedUser(
     tenantId: user.tenantId ?? undefined,
     businessUnitId: user.businessUnitId ?? undefined,
     branchId: user.branchId ?? undefined,
+    legalEntityId,
+    legalEntityScopeLocked,
     permissions,
     roles,
     primaryRole,

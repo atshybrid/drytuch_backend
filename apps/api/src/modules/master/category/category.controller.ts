@@ -17,7 +17,13 @@ import {
   ApiOkResponse,
 } from '@nestjs/swagger';
 import { CategoryService } from './category.service';
-import { CreateCategoryDto, UpdateCategoryDto, CategoryQueryDto } from './dto/category.dto';
+import {
+  CreateCategoryDto,
+  UpdateCategoryDto,
+  CategoryQueryDto,
+  CreateCategoryAttributeFieldDto,
+  UpdateCategoryAttributeFieldDto,
+} from './dto/category.dto';
 import { RequirePermissions } from '../../../common/decorators/auth.decorator';
 import { GetUser } from '../../../common/decorators/user.decorator';
 import { AuthenticatedUser } from '@gumasta/types';
@@ -46,7 +52,7 @@ export class CategoryController {
   @ApiOperation({
     summary: 'Category tree',
     description:
-      'Tenant users see **only their industry** tree (e.g. Distributor → FMCG → Salt). Platform can pass `industryCode`.',
+      'Tenant users see **only their industry** tree. Platform can pass `industryCode`.',
   })
   @ApiOkResponse({
     description: 'Nested tree with children',
@@ -72,10 +78,7 @@ export class CategoryController {
 
   @Get()
   @RequirePermissions('master.category.read')
-  @ApiOperation({
-    summary: 'List categories (paginated)',
-    description: 'Auto-filtered by tenant industry. Query `industryCode` for platform admin.',
-  })
+  @ApiOperation({ summary: 'List categories (paginated)' })
   findAll(@Query() query: CategoryQueryDto, @GetUser() user: AuthenticatedUser) {
     return this.categoryService.findAll(query, user);
   }
@@ -83,13 +86,50 @@ export class CategoryController {
   @Get(':id/attribute-fields')
   @RequirePermissions('master.category.read')
   @ApiOperation({
-    summary: 'Category extra fields schema',
+    summary: 'Category extra fields schema (walks parents)',
     description:
-      'Returns dynamic form fields for item create (e.g. Agri: germination%, technicalName, NPK). Walks up parent categories.',
+      'Dynamic form fields for item create (e.g. Agri: germination%, technicalName, NPK).',
   })
-  @ApiParam({ name: 'id', format: 'uuid', description: 'Category ID (leaf or parent)' })
+  @ApiParam({ name: 'id', format: 'uuid' })
   findAttributeFields(@Param('id', ParseUUIDPipe) id: string) {
     return this.categoryService.findAttributeFields(id);
+  }
+
+  @Get(':id/attribute-fields/own')
+  @RequirePermissions('master.category.read')
+  @ApiOperation({ summary: 'Attribute fields on this category only' })
+  listOwnAttributeFields(@Param('id', ParseUUIDPipe) id: string) {
+    return this.categoryService.listOwnAttributeFields(id);
+  }
+
+  @Post(':id/attribute-fields')
+  @RequirePermissions('master.category.update')
+  @ApiOperation({
+    summary: 'Add billing / item attribute field',
+    description: 'e.g. technicalName for Agri pesticides — used on tenant products / billing.',
+  })
+  createAttributeField(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateCategoryAttributeFieldDto,
+  ) {
+    return this.categoryService.createAttributeField(id, dto);
+  }
+
+  @Put('attribute-fields/:fieldId')
+  @RequirePermissions('master.category.update')
+  @ApiOperation({ summary: 'Update category attribute field' })
+  updateAttributeField(
+    @Param('fieldId', ParseUUIDPipe) fieldId: string,
+    @Body() dto: UpdateCategoryAttributeFieldDto,
+  ) {
+    return this.categoryService.updateAttributeField(fieldId, dto);
+  }
+
+  @Delete('attribute-fields/:fieldId')
+  @RequirePermissions('master.category.delete')
+  @ApiOperation({ summary: 'Deactivate category attribute field' })
+  removeAttributeField(@Param('fieldId', ParseUUIDPipe) fieldId: string) {
+    return this.categoryService.removeAttributeField(fieldId);
   }
 
   @Get(':id')

@@ -1,0 +1,416 @@
+{
+  "info": {
+    "_postman_id": "gumasta-mobile-api-v1",
+    "name": "Gumasta Mobile API (All Industries)",
+    "description": "ERP, Ecommerce Admin, Spa & Salon — import with Gumasta-Local or Gumasta-Production environment.\n\nDocs: docs/mobile-integration-guide.md\nSwagger: {{baseUrl}}/../swagger (local) or https://api.gumasta.amoghnya.in/swagger",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api/v1" },
+    { "key": "storeBaseUrl", "value": "http://localhost:3000/api/admin" },
+    { "key": "publicStoreUrl", "value": "http://localhost:3000/api" },
+    { "key": "accessToken", "value": "" },
+    { "key": "storeSlug", "value": "drytuch" },
+    { "key": "salonSlug", "value": "glowspa" }
+  ],
+  "item": [
+    {
+      "name": "0. Health",
+      "item": [
+        {
+          "name": "Health live",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health/live"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Auth (ERP — all industries except store-only)",
+      "item": [
+        {
+          "name": "Login — Distributor (9100100001)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const d = j.data?.data || j.data || j;",
+                  "const t = d.tokens?.accessToken || d.token || d.accessToken;",
+                  "const r = d.tokens?.refreshToken || d.refreshToken;",
+                  "if (t) { pm.environment.set('accessToken', t); pm.collectionVariables.set('accessToken', t); }",
+                  "if (r) pm.environment.set('refreshToken', r);",
+                  "pm.test('Got access token', () => pm.expect(t).to.be.a('string'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"9100100001\",\n  \"mpin\": \"1001\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login/mobile"
+          }
+        },
+        {
+          "name": "Login — Trader",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"9100100002\",\n  \"mpin\": \"1002\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login/mobile"
+          }
+        },
+        {
+          "name": "Login — Agri Inputs",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"9100100003\",\n  \"mpin\": \"1003\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login/mobile"
+          }
+        },
+        {
+          "name": "Login — Hardware",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"9100100004\",\n  \"mpin\": \"1004\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login/mobile"
+          }
+        },
+        {
+          "name": "Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/auth/profile"
+          }
+        },
+        {
+          "name": "Refresh token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/refresh"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. ERP — Distributor / Trader / Agri / Hardware",
+      "item": [
+        {
+          "name": "Tenant catalog — list items",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/tenant-catalog/items"
+          }
+        },
+        {
+          "name": "Inventory — stock summary",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/inventory/stock/summary"
+          }
+        },
+        {
+          "name": "Partners — customers",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/partners?type=CUSTOMER&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["partners"],
+              "query": [
+                { "key": "type", "value": "CUSTOMER" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sales — fast movers",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/sales/fast-movers?limit=20&days=30",
+              "host": ["{{baseUrl}}"],
+              "path": ["sales", "fast-movers"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "days", "value": "30" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Offline billing index",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/tenant-catalog/billing-index"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Ecommerce — DryTuch store admin",
+      "item": [
+        {
+          "name": "Store admin login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const d = j.data || j;",
+                  "const t = d.token || d.accessToken;",
+                  "if (t) pm.environment.set('accessToken', t);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-store-slug", "value": "{{storeSlug}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"8282868389\",\n  \"mpin\": \"1947\"\n}"
+            },
+            "url": "{{storeBaseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "x-store-slug", "value": "{{storeSlug}}" }
+            ],
+            "url": "{{storeBaseUrl}}/dashboard"
+          }
+        },
+        {
+          "name": "Products list",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "x-store-slug", "value": "{{storeSlug}}" }
+            ],
+            "url": "{{storeBaseUrl}}/products"
+          }
+        },
+        {
+          "name": "Orders list",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "x-store-slug", "value": "{{storeSlug}}" }
+            ],
+            "url": "{{storeBaseUrl}}/orders"
+          }
+        },
+        {
+          "name": "Public — store config",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-store-slug", "value": "{{storeSlug}}" }],
+            "url": "{{publicStoreUrl}}/store/config"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Spa & Salon — GlowSpa",
+      "item": [
+        {
+          "name": "Salon login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const d = j.data || j;",
+                  "const t = d.token || d.accessToken;",
+                  "if (t) pm.environment.set('accessToken', t);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"9000099999\",\n  \"mpin\": \"2468\"\n}"
+            },
+            "url": "{{baseUrl}}/salon/auth/login"
+          }
+        },
+        {
+          "name": "Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/salon/dashboard"
+          }
+        },
+        {
+          "name": "Services",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/salon/services"
+          }
+        },
+        {
+          "name": "Appointments today",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/salon/appointments",
+              "host": ["{{baseUrl}}"],
+              "path": ["salon", "appointments"]
+            }
+          }
+        },
+        {
+          "name": "Clients CMS",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/salon/clients"
+          }
+        },
+        {
+          "name": "GST invoices",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/salon/invoices"
+          }
+        },
+        {
+          "name": "Business insights",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/salon/insights"
+          }
+        },
+        {
+          "name": "Public booking config",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/salon/public/config?slug={{salonSlug}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["salon", "public", "config"],
+              "query": [{ "key": "slug", "value": "{{salonSlug}}" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Platform SuperAdmin",
+      "item": [
+        {
+          "name": "Login email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const d = j.data?.data || j.data || j;",
+                  "const t = d.tokens?.accessToken;",
+                  "if (t) pm.environment.set('accessToken', t);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@gumasta.com\",\n  \"password\": \"SuperAdmin@123\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "List industries",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/industries"
+          }
+        },
+        {
+          "name": "List tenants",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/tenants"
+          }
+        },
+        {
+          "name": "GST rates",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/master/gst?limit=50"
+          }
+        },
+        {
+          "name": "SAC codes",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/master/sac?limit=50"
+          }
+        }
+      ]
+    }
+  ]
+}

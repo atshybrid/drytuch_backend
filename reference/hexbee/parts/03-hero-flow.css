@@ -1,0 +1,119 @@
+/* ---------- HERO: 3-story process flow ---------- */
+.hx{padding:24px 0 56px}
+.hx-bg{position:absolute;inset:0;opacity:0;transition:opacity .9s ease}
+.hx-bg.on{opacity:1}
+.hx-bg[data-s=honey]{background:radial-gradient(120% 90% at 80% 10%,#FFE29A 0%,#FFF6E3 62%)}
+.hx-bg[data-s=ghee]{background:radial-gradient(120% 90% at 80% 10%,#FFF0B8 0%,#FFF8EA 62%)}
+.hx-bg[data-s=oil]{background:radial-gradient(120% 90% at 80% 10%,#E2EFB8 0%,#FAF6E4 62%)}
+.hx-wrap{position:relative;z-index:3}
+.hx-tabs{display:flex;gap:10px;margin:14px 0 18px;flex-wrap:wrap}
+.hx-tab{position:relative;overflow:hidden;flex:none;border:1.5px solid var(--hb-line);background:rgba(255,253,248,.85);backdrop-filter:blur(6px);border-radius:999px;padding:10px 18px;font-weight:800;cursor:pointer;font-size:.92rem;transition:background .3s,color .3s,border-color .3s}
+.hx-tab.on{background:var(--hb-brown);color:var(--hb-cream);border-color:var(--hb-brown)}
+.hx-tab .bar{position:absolute;left:0;bottom:0;height:3px;background:var(--hb-gold);width:0}
+.hx-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
+.hx .hero-title{font-size:clamp(2.2rem,4.6vw,3.7rem);margin:16px 0 12px}
+.hx-copy .swap{transition:opacity .3s,transform .3s}
+.hx-copy.out .swap{opacity:0;transform:translateY(12px)}
+.hx-product{position:relative;height:300px;display:grid;place-items:center}
+.hx-card{position:relative;background:var(--hb-white);border-radius:28px;box-shadow:var(--shadow);padding:16px;width:280px;animation:float 6s ease-in-out infinite;z-index:2}
+.hx-card-art{height:180px;border-radius:20px;display:grid;place-items:center;transition:background .6s;cursor:pointer}
+.hx-card-art svg{height:80%}
+.hx-card.pop .hx-card-art svg{animation:hxProd .8s cubic-bezier(.3,1.6,.5,1)}
+.hx-card-info{display:flex;justify-content:space-between;align-items:flex-end;margin-top:12px;gap:10px}
+.hx-card-info b{font-family:var(--font-display);font-size:1.1rem;display:block;line-height:1.2}
+.hx-card-info span{font-size:.8rem;color:var(--hb-muted);font-weight:700}
+.hx-card-info strong{font-size:1.2rem;display:block;margin-top:4px}
+.hx-card-info s{color:var(--hb-muted);font-size:.82rem;margin-left:6px;font-weight:600}
+.hx-ready{position:absolute;top:-14px;right:-10px;background:var(--hb-leaf);color:#fff;font-weight:800;font-size:.76rem;border-radius:999px;padding:8px 12px;box-shadow:var(--shadow);transform:scale(0);transition:transform .45s cubic-bezier(.3,1.6,.5,1);z-index:3;white-space:nowrap}
+.hx-card.ready .hx-ready{transform:scale(1)}
+.hx-card.ready .mini-add{animation:pulseRing 1.2s 2}
+.hx-chip{position:absolute;background:var(--hb-white);border-radius:14px;padding:8px 12px;font-weight:800;font-size:.8rem;box-shadow:var(--shadow);animation:float 5s ease-in-out infinite;z-index:3;white-space:nowrap}
+.hx-chip.c1{left:0;top:24px;animation-delay:-1s}.hx-chip.c2{right:-6px;top:120px;animation-delay:-3s}.hx-chip.c3{left:14px;bottom:20px;animation-delay:-2s}
+.hx-flow{position:relative;margin:26px auto 0;max-width:1000px;padding-top:4px}
+.hx-line{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4}
+.hx-dash{animation:hxDash 1s linear infinite}
+.hx-node circle{fill:#FFFDF8;stroke:rgba(58,34,16,.25);stroke-width:2;transition:fill .3s,stroke .3s}
+.hx-node text{font:800 12px Manrope,sans-serif;fill:#8A6A4B;transition:fill .3s}
+.hx-node.done circle{fill:#F4A916;stroke:#F4A916}.hx-node.done text{fill:#3A2210}
+.hx-node.active circle{fill:#3A2210;stroke:#F4A916;stroke-width:3}.hx-node.active text{fill:#F4A916}
+#hxDrop{fill:#F4A916;filter:drop-shadow(0 0 6px rgba(244,169,22,.9))}
+.hx-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.hx-step{position:relative;background:rgba(255,253,248,.94);border-radius:22px;padding:26px 10px 14px;text-align:center;opacity:.74;transition:opacity .4s,transform .4s,box-shadow .4s;box-shadow:0 8px 20px -14px rgba(58,34,16,.45);cursor:pointer}
+.hx-step.done{opacity:.95}
+.hx-step.active{opacity:1;transform:translateY(-6px);box-shadow:0 0 0 3px var(--hb-gold),var(--shadow)}
+.hx-art{aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#FFF2D2}
+.hx-art svg{width:100%;height:100%;display:block}
+.hx-step b{display:block;margin-top:10px;font-size:.95rem}
+.hx-step small{display:block;color:var(--hb-muted);font-size:.78rem;margin-top:2px;line-height:1.35}
+.hx-steps.enter .hx-step{animation:hxStepIn .55s both}
+.hx-steps.enter .hx-step:nth-child(2){animation-delay:.08s}.hx-steps.enter .hx-step:nth-child(3){animation-delay:.16s}.hx-steps.enter .hx-step:nth-child(4){animation-delay:.24s}
+@media(max-width:900px){.hx-grid{grid-template-columns:1fr}.hx-product{height:300px}}
+@media(max-width:760px){
+  .hx{padding:8px 0 40px}
+  .hx-wrap{display:flex;flex-direction:column}
+  .hx-grid{display:contents}
+  .hx-tabs{order:1;flex-wrap:nowrap;overflow-x:auto;margin:6px -16px 12px;padding:2px 16px;scrollbar-width:none}
+  .hx-tabs::-webkit-scrollbar{display:none}
+  .hx-tab{white-space:nowrap;padding:8px 14px;font-size:.8rem}
+  .hx-copy{order:2}
+  .hx .hero-title{font-size:1.95rem;margin:10px 0 8px}
+  .hx .hero-stats{display:none}
+  .hx-flow{order:3;margin-top:24px;width:100%}
+  .hx-steps{gap:8px}
+  .hx-step{padding:16px 4px 8px;border-radius:14px}
+  .hx-step.active{transform:translateY(-4px);box-shadow:0 0 0 2px var(--hb-gold),var(--shadow)}
+  .hx-art{border-radius:10px}
+  .hx-step b{font-size:.66rem;margin-top:6px;line-height:1.2}
+  .hx-step small{display:none}
+  .hx-node text{font-size:10px}
+  .hx-product{order:4;height:auto;margin-top:18px}
+  .hx-product .bee,.hx-chip{display:none}
+  .hx-card{width:100%;display:flex;gap:12px;align-items:center;padding:10px;animation:none;border-radius:20px}
+  .hx-card-art{width:92px;height:92px;flex:none;border-radius:14px}
+  .hx-card-info{flex:1;margin:0}
+  .hx-ready{top:-10px;right:8px;font-size:.66rem;padding:6px 10px}
+}
+.hx-art .wing{transform-box:fill-box;transform-origin:50% 100%;animation:flap .09s linear infinite alternate}
+.hx-art .sway{transform-box:fill-box;transform-origin:50% 100%;animation:hxSway 3.2s ease-in-out infinite}
+.hx-art .rays{transform-box:fill-box;transform-origin:center;animation:spin 20s linear infinite}
+.hx-art .hx-spark{transform-box:fill-box;transform-origin:center;animation:hxSpark 1.8s ease-out infinite}
+.hx-art .hx-rise{animation:hxRise 2.6s ease-in-out infinite}
+.hx-art .hx-fill{transform-box:fill-box;transform-origin:50% 100%;animation:hxFill 3s ease-in-out infinite}
+.hx-art .hx-cap{animation:hxCap 3s ease-in-out infinite}
+.hx-art .hx-sw{transform-box:fill-box;transform-origin:50% 0;animation:hxSw 3s linear infinite}
+.hx-art .hx-pop{transform-box:fill-box;transform-origin:50% 100%;animation:hxPopL 3s ease-in-out infinite}
+.hx-art .f-steam{animation:steam 2.6s ease-out infinite}
+.hx-art .f-flame{transform-box:fill-box;transform-origin:50% 100%;animation:flame .35s ease-in-out infinite alternate}
+.hx-art .f-fall{animation:fallSm 1s ease-in infinite}
+.hx-art .f-drip{animation:hxDrip 1.4s ease-in infinite}
+.hx-art .f-stream{transform-box:fill-box;transform-origin:50% 0;animation:milk .42s ease-in-out infinite alternate}
+.hx-art .f-twist{animation:hxTwist .35s linear infinite}
+.hx-art .f-heat{animation:hxHeat 2s ease-in-out infinite}
+.hx-art .f-bub{animation:bubble 1.6s ease-out infinite}
+.hx-art .goldify{animation:goldify 4s ease-in-out infinite alternate}
+.hx-art .bw1{transform-box:fill-box;transform-origin:100% 50%;animation:hxBf .22s ease-in-out infinite alternate}
+.hx-art .bw2{transform-box:fill-box;transform-origin:0 50%;animation:hxBf .22s ease-in-out infinite alternate}
+@keyframes hxProd{0%{transform:scale(.4) translateY(30px);opacity:0}100%{transform:none;opacity:1}}
+@keyframes hxStepIn{from{opacity:0;transform:translateY(18px)}}
+@keyframes hxDash{to{stroke-dashoffset:-12}}
+@keyframes hxSway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes hxSpark{0%,100%{transform:scale(0);opacity:0}30%{transform:scale(1.3);opacity:1}60%{transform:scale(.8);opacity:0}}
+@keyframes hxRise{0%,15%{transform:translateY(28px)}55%,100%{transform:translateY(0)}}
+@keyframes hxFill{0%,10%{transform:scaleY(.08)}70%,100%{transform:scaleY(1)}}
+@keyframes hxCap{0%,72%{transform:translateY(-16px);opacity:0}82%,100%{transform:none;opacity:1}}
+@keyframes hxSw{0%,66%{transform:scaleY(1)}70%,100%{transform:scaleY(0)}}
+@keyframes hxPopL{0%,30%{transform:scale(0)}50%,100%{transform:scale(1)}}
+@keyframes hxDrip{0%{transform:translateY(0);opacity:1}80%{opacity:1}100%{transform:translateY(16px);opacity:0}}
+@keyframes hxTwist{to{transform:translateY(7px)}}
+@keyframes hxHeat{0%{transform:translateY(4px);opacity:0}50%{opacity:.8}100%{transform:translateY(-16px);opacity:0}}
+@keyframes hxBf{to{transform:scaleX(.25)}}
+
+.hx-art{position:relative}
+.hx-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;display:block}
+.hx-media.img{animation:hxKB 9s ease-in-out infinite alternate}
+.hx-card-art img{width:100%;height:100%;object-fit:contain;padding:8px}
+.hx-art .water{stroke-dasharray:8 10;animation:hxWater 1.2s linear infinite}
+.hx-art .ember{animation:hxEmber 1.8s ease-out infinite}
+@keyframes hxKB{from{transform:scale(1)}to{transform:scale(1.12) translate(-2%,-2%)}}
+@keyframes hxWater{to{stroke-dashoffset:-18}}
+@keyframes hxEmber{0%{transform:translateY(0);opacity:0}20%{opacity:1}100%{transform:translateY(-24px);opacity:0}}

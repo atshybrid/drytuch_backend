@@ -279,6 +279,14 @@ export class BusinessPartnerRepository {
     });
   }
 
+  async existsCode(tenantId: string, code: string) {
+    const row = await this.prisma.businessPartner.findFirst({
+      where: { tenantId, code, deletedAt: null },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
   countByTenant(tenantId: string) {
     return this.prisma.businessPartner.count({ where: { tenantId, ...this.notDeleted } });
   }

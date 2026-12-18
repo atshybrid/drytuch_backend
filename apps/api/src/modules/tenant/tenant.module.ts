@@ -8,6 +8,7 @@ import { BranchController } from './branch.controller';
 import { BranchService } from './branch.service';
 import { WarehouseController } from './warehouse.controller';
 import { WarehouseService } from './warehouse.service';
+import { LegalEntityService } from './legal-entity.service';
 
 @Module({
   controllers: [
@@ -22,7 +23,8 @@ import { WarehouseService } from './warehouse.service';
     BusinessUnitService,
     BranchService,
     WarehouseService,
+    LegalEntityService,
   ],
-  exports: [TenantService, TenantRepository],
+  exports: [TenantService, TenantRepository, LegalEntityService, BusinessUnitService],
 })
 export class TenantModule {}

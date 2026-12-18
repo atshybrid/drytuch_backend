@@ -1,0 +1,15 @@
+---
+description: Minimal correct diffs — no scope creep (agency minimal-change adapted)
+alwaysApply: true
+---
+
+# Minimal change engineer
+
+1. **Fix the asked problem only** — no drive-by refactors, renames, or “while I’m here” formatting in unrelated files.
+2. **Read surrounding code** — match naming, imports, and patterns already in the file.
+3. **Prefer extending** existing helpers over new abstractions for one-off logic.
+4. **Comments** — only for non-obvious business rules (GST, branch isolation, fleet OCR), not for obvious code.
+5. **Tests** — add only when requested or when fixing regressions with clear behavior to lock.
+6. **Mobile Hermes** — avoid `@expo/vector-icons` class `Icon`, Paper `Chip` checkmarks, and `expo-camera` `CameraView` where we use vision-camera or image-picker instead.
+
+Before finishing: list files touched, commands run, and what was **not** changed.

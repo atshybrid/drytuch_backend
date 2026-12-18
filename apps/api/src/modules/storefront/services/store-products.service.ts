@@ -40,7 +40,7 @@ export class StoreProductsService {
     const [rows, total] = await Promise.all([
       this.prisma.storeProduct.findMany({
         where,
-        include: { category: { select: { name: true, slug: true } } },
+        include: { category: { select: { id: true, name: true, slug: true } } },
         orderBy: [{ featured: 'desc' }, { name: 'asc' }],
         skip,
         take: limit,
@@ -78,13 +78,30 @@ export class StoreProductsService {
         categoryId: product.categoryId,
         id: { not: product.id },
       },
-      include: { category: { select: { name: true, slug: true } } },
+      include: { category: { select: { id: true, name: true, slug: true } } },
       take: 4,
       orderBy: { name: 'asc' },
     });
 
+    // Easy variations: other packs of the same ERP product (1kg / 500g siblings)
+    let variants: ReturnType<typeof mapProduct>[] = [];
+    if (product.tenantProductId) {
+      const siblings = await this.prisma.storeProduct.findMany({
+        where: {
+          tenantId,
+          active: true,
+          tenantProductId: product.tenantProductId,
+          id: { not: product.id },
+        },
+        include: { category: { select: { id: true, name: true, slug: true } } },
+        orderBy: { price: 'asc' },
+      });
+      variants = siblings.map(mapProduct);
+    }
+
     return {
       product: mapProduct(product),
+      variants,
       related: related.map(mapProduct),
     };
   }
@@ -93,7 +110,10 @@ export class StoreProductsService {
     const tenantId = await this.tenant.getTenantId();
     const rows = await this.prisma.storeProduct.findMany({
       where: includeInactive ? { tenantId } : { tenantId, active: true },
-      include: { category: { select: { name: true, slug: true } } },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        supplier: { select: { id: true, name: true } },
+      },
       orderBy: { name: 'asc' },
     });
     return { products: rows.map(mapProduct) };

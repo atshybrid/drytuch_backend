@@ -8,6 +8,7 @@ import { Prisma } from '@gumasta/database';
 import { parsePagination } from '@gumasta/common';
 import { TenantContext } from '@gumasta/types';
 import { BusinessPartnerRepository } from './repositories/business-partner.repository';
+import { allocateUniqueEntityCode } from '../../manufacturing/mfg-entity-code.util';
 import {
   CreateBusinessPartnerDto,
   UpdateBusinessPartnerDto,
@@ -213,13 +214,11 @@ export class BusinessPartnerService {
   }
 
   private async generateCode(tenantId: string, displayName: string): Promise<string> {
-    const prefix =
-      displayName
-        .replace(/[^a-zA-Z0-9]/g, '')
-        .substring(0, 6)
-        .toUpperCase() || 'BP';
-    const count = await this.partnerRepository.countByTenant(tenantId);
-    return `${prefix}-${String(count + 1).padStart(4, '0')}`;
+    return allocateUniqueEntityCode(
+      (code) => this.partnerRepository.existsCode(tenantId, code),
+      'BP',
+      displayName,
+    );
   }
 
   private formatPicker(partner: PartnerWithRelations) {

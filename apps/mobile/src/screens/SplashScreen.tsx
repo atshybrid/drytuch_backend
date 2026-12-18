@@ -1,50 +1,23 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { platformApi } from '../lib/api';
-import { unwrapData } from '../lib/unwrap';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { VideoSplash } from '../components/VideoSplash';
+import { useAuth } from '../lib/auth-context';
 
+/** Shown while session / fonts bootstrap — branded MP4 splash. */
 export function SplashScreen() {
-  const [status, setStatus] = useState('Connecting to Gumasta API...');
+  const { pendingBiometricUnlock, unlockSessionWithBiometric } = useAuth();
+  const unlockStarted = useRef(false);
+
+  const tryUnlock = useCallback(() => {
+    if (!pendingBiometricUnlock || unlockStarted.current) return;
+    unlockStarted.current = true;
+    void unlockSessionWithBiometric();
+  }, [pendingBiometricUnlock, unlockSessionWithBiometric]);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const res = await platformApi.healthLive();
-        const health = unwrapData<{ status: string }>(res.data);
-        if (health.status === 'ok') {
-          setStatus('API ready');
-        } else {
-          setStatus('API degraded');
-        }
-      } catch {
-        setStatus('Cannot reach API — check backend & URL');
-      }
-    })();
-  }, []);
+    if (!pendingBiometricUnlock) return;
+    const t = setTimeout(() => tryUnlock(), 4500);
+    return () => clearTimeout(t);
+  }, [pendingBiometricUnlock, tryUnlock]);
 
-  return (
-    <View style={styles.container}>
-      <Text style={styles.logo}>Gumasta</Text>
-      <ActivityIndicator size="large" color="#1a56db" style={styles.spinner} />
-      <Text style={styles.status}>{status}</Text>
-    </View>
-  );
+  return <VideoSplash showSpinnerAfter onClipEnd={tryUnlock} />;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#f8fafc',
-    padding: 24,
-  },
-  logo: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: '#1a56db',
-    marginBottom: 24,
-  },
-  spinner: { marginVertical: 16 },
-  status: { fontSize: 14, color: '#64748b', textAlign: 'center' },
-});

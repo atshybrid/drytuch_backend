@@ -1,0 +1,13 @@
+---
+description: Face attendance flow — UI/animation rules, data contract, security notes
+alwaysApply: true
+---
+# Face attendance rules
+- Source of truth: `reference/face/hivery-face.html` + PNGs. Code: `face/` (FaceAttendance.tsx, components/FaceFrame, StepPills, ResultSheet, types.ts).
+- Replaces `biller/components/FaceScanOverlay`. Biller Home's "Face check-in/out" button must navigate to `FaceAttendance` (full-screen route, header hidden) with `kind='in'|'out'`; on `onDone` go back and refresh attendance.
+- UI only. Face recognition, liveness/anti-spoofing and geofence MUST be done server-side (or the app's existing face SDK) inside `onVerify`. The blink/turn prompts are guidance, not security. Never decide match on the client.
+- Reuse the app's existing attendance API and face enrollment. Do not add a new face library unless none exists. Camera: expo-camera (`CameraView`, front, mirrored). Handle permission denied (Open settings state is built in).
+- Stages: align (dashed clay oval) → scan (mesh + sweep) → liveness (blink, head turn arrow) → match (selfie captured, % counts up) → success (green ring, tick pop, result sheet) / fail (shake, red ring, Try again).
+- Palette: dark forest stage, clay accent, green = verified, red = fail; tokens from `ui.tsx` `T`; only `OK/BAD` constants in FaceFrame. No new colors.
+- Motion: Reanimated 3 UI thread, haptics (selection per stage, success/error notifications).
+- Privacy: do not store the selfie locally; upload only through the existing endpoint over HTTPS; show "Live photo saved" tag only if the backend saves it.

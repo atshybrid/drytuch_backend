@@ -179,6 +179,293 @@ export class InventoryRepository {
     });
   }
 
+  async postAdjustment(params: {
+    tenantId: string;
+    warehouseId: string;
+    variantId: string;
+    quantityDelta: number;
+    entryDate: Date;
+    unitCost?: number;
+    notes?: string;
+    createdBy?: string;
+  }) {
+    const { tenantId, warehouseId, variantId, quantityDelta, entryDate, unitCost, notes, createdBy } =
+      params;
+    if (quantityDelta === 0) return null;
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.stockBalance.findUnique({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+      });
+
+      const currentQty = Number(existing?.quantityOnHand ?? 0);
+      const newQty = currentQty + quantityDelta;
+
+      const balance = await tx.stockBalance.upsert({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+        create: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          quantityOnHand: quantityDelta,
+        },
+        update: {
+          quantityOnHand: newQty,
+        },
+      });
+
+      await tx.stockLedgerEntry.create({
+        data: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          entryType: StockEntryType.ADJUSTMENT,
+          entryDate,
+          quantityIn: quantityDelta > 0 ? quantityDelta : 0,
+          quantityOut: quantityDelta < 0 ? Math.abs(quantityDelta) : 0,
+          balanceAfter: Number(balance.quantityOnHand),
+          unitCost,
+          notes,
+          createdBy,
+        },
+      });
+
+      return balance;
+    });
+  }
+
+  async postProductionOut(params: {
+    tenantId: string;
+    warehouseId: string;
+    variantId: string;
+    quantityOut: number;
+    entryDate: Date;
+    unitCost?: number;
+    rawLotId?: string;
+    notes?: string;
+    createdBy?: string;
+  }) {
+    const { tenantId, warehouseId, variantId, quantityOut, entryDate, unitCost, rawLotId, notes, createdBy } =
+      params;
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockStockBalance(tx, tenantId, warehouseId, variantId);
+
+      const existing = await tx.stockBalance.findUnique({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+      });
+
+      const currentQty = Number(existing?.quantityOnHand ?? 0);
+      if (currentQty < quantityOut) {
+        throw new Error(`Insufficient stock: need ${quantityOut}, have ${currentQty}`);
+      }
+      const newQty = currentQty - quantityOut;
+
+      const balance = await tx.stockBalance.upsert({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+        create: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          quantityOnHand: -quantityOut,
+        },
+        update: {
+          quantityOnHand: newQty,
+        },
+      });
+
+      await tx.stockLedgerEntry.create({
+        data: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          entryType: StockEntryType.PRODUCTION_OUT,
+          entryDate,
+          quantityIn: 0,
+          quantityOut,
+          balanceAfter: Number(balance.quantityOnHand),
+          unitCost,
+          rawLotId,
+          notes,
+          createdBy,
+        },
+      });
+
+      return balance;
+    });
+  }
+
+  async postProductionIn(params: {
+    tenantId: string;
+    warehouseId: string;
+    variantId: string;
+    quantityIn: number;
+    entryDate: Date;
+    unitCost?: number;
+    productionBatchId?: string;
+    notes?: string;
+    createdBy?: string;
+  }) {
+    const {
+      tenantId,
+      warehouseId,
+      variantId,
+      quantityIn,
+      entryDate,
+      unitCost,
+      productionBatchId,
+      notes,
+      createdBy,
+    } = params;
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.stockBalance.findUnique({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+      });
+
+      const newQty = Number(existing?.quantityOnHand ?? 0) + quantityIn;
+
+      const balance = await tx.stockBalance.upsert({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+        create: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          quantityOnHand: quantityIn,
+        },
+        update: {
+          quantityOnHand: newQty,
+        },
+      });
+
+      await tx.stockLedgerEntry.create({
+        data: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          entryType: StockEntryType.PRODUCTION_IN,
+          entryDate,
+          quantityIn,
+          quantityOut: 0,
+          balanceAfter: Number(balance.quantityOnHand),
+          unitCost,
+          productionBatchId,
+          notes,
+          createdBy,
+        },
+      });
+
+      return balance;
+    });
+  }
+
+  async postWasteOut(params: {
+    tenantId: string;
+    warehouseId: string;
+    variantId: string;
+    quantityOut: number;
+    entryDate: Date;
+    unitCost?: number;
+    notes?: string;
+    createdBy?: string;
+  }) {
+    const { tenantId, warehouseId, variantId, quantityOut, entryDate, unitCost, notes, createdBy } =
+      params;
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockStockBalance(tx, tenantId, warehouseId, variantId);
+
+      const existing = await tx.stockBalance.findUnique({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+      });
+
+      const currentQty = Number(existing?.quantityOnHand ?? 0);
+      if (currentQty < quantityOut) {
+        throw new Error(`Insufficient stock: need ${quantityOut}, have ${currentQty}`);
+      }
+      const newQty = currentQty - quantityOut;
+
+      const balance = await tx.stockBalance.upsert({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+        create: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          quantityOnHand: -quantityOut,
+        },
+        update: {
+          quantityOnHand: newQty,
+        },
+      });
+
+      await tx.stockLedgerEntry.create({
+        data: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          entryType: StockEntryType.WASTE,
+          entryDate,
+          quantityIn: 0,
+          quantityOut,
+          balanceAfter: Number(balance.quantityOnHand),
+          unitCost,
+          notes,
+          createdBy,
+        },
+      });
+
+      return balance;
+    });
+  }
+
   async postPurchaseIn(params: {
     tenantId: string;
     warehouseId: string;
@@ -186,11 +473,21 @@ export class InventoryRepository {
     quantityIn: number;
     entryDate: Date;
     unitCost?: number;
+    rawLotId?: string;
     notes?: string;
     createdBy?: string;
   }) {
-    const { tenantId, warehouseId, variantId, quantityIn, entryDate, unitCost, notes, createdBy } =
-      params;
+    const {
+      tenantId,
+      warehouseId,
+      variantId,
+      quantityIn,
+      entryDate,
+      unitCost,
+      rawLotId,
+      notes,
+      createdBy,
+    } = params;
 
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.stockBalance.findUnique({
@@ -235,6 +532,7 @@ export class InventoryRepository {
           quantityOut: 0,
           balanceAfter: Number(balance.quantityOnHand),
           unitCost,
+          rawLotId,
           notes,
           createdBy,
         },
@@ -580,5 +878,154 @@ export class InventoryRepository {
     }
 
     return Array.from(branchAgg.values()).sort((a, b) => a.branchName.localeCompare(b.branchName));
+  }
+
+  async postTransferOut(params: {
+    tenantId: string;
+    warehouseId: string;
+    variantId: string;
+    quantityOut: number;
+    entryDate: Date;
+    unitCost?: number;
+    notes?: string;
+    createdBy?: string;
+  }) {
+    const { tenantId, warehouseId, variantId, quantityOut, entryDate, unitCost, notes, createdBy } =
+      params;
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockStockBalance(tx, tenantId, warehouseId, variantId);
+
+      const existing = await tx.stockBalance.findUnique({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+      });
+
+      const currentQty = Number(existing?.quantityOnHand ?? 0);
+      if (currentQty < quantityOut) {
+        throw new Error(`Insufficient stock: need ${quantityOut}, have ${currentQty}`);
+      }
+      const newQty = currentQty - quantityOut;
+
+      const balance = await tx.stockBalance.upsert({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+        create: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          quantityOnHand: -quantityOut,
+        },
+        update: { quantityOnHand: newQty },
+      });
+
+      await tx.stockLedgerEntry.create({
+        data: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          entryType: StockEntryType.TRANSFER_OUT,
+          entryDate,
+          quantityIn: 0,
+          quantityOut,
+          balanceAfter: Number(balance.quantityOnHand),
+          unitCost,
+          notes,
+          createdBy,
+        },
+      });
+
+      return balance;
+    });
+  }
+
+  async postTransferIn(params: {
+    tenantId: string;
+    warehouseId: string;
+    variantId: string;
+    quantityIn: number;
+    entryDate: Date;
+    unitCost?: number;
+    notes?: string;
+    createdBy?: string;
+  }) {
+    const { tenantId, warehouseId, variantId, quantityIn, entryDate, unitCost, notes, createdBy } =
+      params;
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockStockBalance(tx, tenantId, warehouseId, variantId);
+
+      const existing = await tx.stockBalance.findUnique({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+      });
+
+      const newQty = Number(existing?.quantityOnHand ?? 0) + quantityIn;
+
+      const balance = await tx.stockBalance.upsert({
+        where: {
+          tenantId_warehouseId_tenantProductVariantId: {
+            tenantId,
+            warehouseId,
+            tenantProductVariantId: variantId,
+          },
+        },
+        create: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          quantityOnHand: quantityIn,
+        },
+        update: { quantityOnHand: newQty },
+      });
+
+      await tx.stockLedgerEntry.create({
+        data: {
+          tenantId,
+          warehouseId,
+          tenantProductVariantId: variantId,
+          entryType: StockEntryType.TRANSFER_IN,
+          entryDate,
+          quantityIn,
+          quantityOut: 0,
+          balanceAfter: Number(balance.quantityOnHand),
+          unitCost,
+          notes,
+          createdBy,
+        },
+      });
+
+      return balance;
+    });
+  }
+
+  private async lockStockBalance(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    warehouseId: string,
+    variantId: string,
+  ) {
+    await tx.$executeRaw`
+      SELECT id FROM inventory.stock_balances
+      WHERE tenant_id = ${tenantId}::uuid
+        AND warehouse_id = ${warehouseId}::uuid
+        AND tenant_product_variant_id = ${variantId}::uuid
+      FOR UPDATE
+    `;
   }
 }

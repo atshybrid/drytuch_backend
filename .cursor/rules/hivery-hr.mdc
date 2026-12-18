@@ -1,0 +1,17 @@
+---
+description: HR mobile module — reuse hr/ui components only
+globs: apps/mobile/src/features/hr/**
+alwaysApply: false
+---
+
+# Hivery HR mobile
+
+Source: `apps/mobile/reference/hr-handoff/` and `apps/mobile/reference/HR_COMPONENTS.md`.
+
+Before writing JSX, pick parts from `apps/mobile/src/features/hr/ui/` (Card, Row, FormSheet, ConfirmSheet, ApprovalCard, MasterListPage, etc.).
+
+- Do not copy Row/Pill/Btn into screens; extend props on shared parts instead.
+- No `Alert.alert`; use `toast()` from sheets.
+- Irreversible / money actions use `ConfirmSheet` + `SlideToConfirm` from `features/hr/SlideToConfirm.tsx`.
+- Every form uses `FormSheet`; disabled primary button text explains why.
+- HR admin shell: profile `hr_admin` in `branch-tab-config.ts` (requires `manufacture.hrm.read` or `.manage`, not owner).

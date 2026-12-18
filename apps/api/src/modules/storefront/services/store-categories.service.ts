@@ -1,6 +1,40 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { StorefrontTenantService } from './storefront-tenant.service';
+import { normalizeMediaUrl } from '../utils/storefront.utils';
+
+function mapCat(c: {
+  id: string;
+  parentId?: string | null;
+  name: string;
+  slug: string;
+  description: string | null;
+  metaTitle?: string | null;
+  metaDescription?: string | null;
+  seoKeywords?: unknown;
+  image: string | null;
+  sortOrder: number;
+  active?: boolean;
+  _count?: { products: number };
+}) {
+  const keywords = Array.isArray(c.seoKeywords)
+    ? (c.seoKeywords as string[])
+    : [];
+  return {
+    id: c.id,
+    parentId: c.parentId ?? null,
+    name: c.name,
+    slug: c.slug,
+    description: c.description,
+    metaTitle: c.metaTitle ?? null,
+    metaDescription: c.metaDescription ?? null,
+    seoKeywords: keywords,
+    image: normalizeMediaUrl(c.image),
+    sortOrder: c.sortOrder,
+    ...(c.active != null ? { active: c.active } : {}),
+    _count: { products: c._count?.products ?? 0 },
+  };
+}
 
 @Injectable()
 export class StoreCategoriesService {
@@ -20,15 +54,19 @@ export class StoreCategoriesService {
       },
     });
 
+    const mapped = categories.map(mapCat);
+    const childrenByParent = new Map<string, typeof mapped>();
+    for (const c of mapped) {
+      if (!c.parentId) continue;
+      const list = childrenByParent.get(c.parentId) ?? [];
+      list.push(c);
+      childrenByParent.set(c.parentId, list);
+    }
+
     return {
-      categories: categories.map((c) => ({
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        description: c.description,
-        image: c.image,
-        sortOrder: c.sortOrder,
-        _count: { products: c._count.products },
+      categories: mapped.map((c) => ({
+        ...c,
+        children: childrenByParent.get(c.id) ?? [],
       })),
     };
   }
@@ -43,16 +81,7 @@ export class StoreCategoriesService {
       },
     });
     return {
-      categories: categories.map((c) => ({
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        description: c.description,
-        image: c.image,
-        sortOrder: c.sortOrder,
-        active: c.active,
-        _count: { products: c._count.products },
-      })),
+      categories: categories.map(mapCat),
     };
   }
 }

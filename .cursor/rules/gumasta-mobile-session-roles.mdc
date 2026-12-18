@@ -1,0 +1,29 @@
+---
+description: Mobile session roles — keep UI in sync with server permissions
+globs: apps/mobile/**
+alwaysApply: false
+---
+
+# Role & permission UI (mobile)
+
+## Source of truth
+
+- **Server:** `GET /auth/profile` and JWT permissions after login/refresh.
+- **Never** cache role UI for the whole session without re-fetching.
+
+## When admin changes roles
+
+1. `SessionSync` — `AppState` active → `refreshProfile()` (30s throttle).
+2. Silent JWT refresh → `onTokensRefreshed` → `refreshProfile()`.
+3. Manufacturing `BranchProvider` — refetch `myRetailBranches` when `sessionFingerprint(user)` changes (updates `deskRole`).
+4. `MainNavigator` / `BranchTabs` / `CafeTabs` — remount on fingerprint change.
+5. More tab pull-to-refresh — includes `refreshProfile()`.
+
+## Branch desk profile
+
+Use **`getBranchNavProfile(permissions, deskRole)`** only — permissions (owner/manager) **before** stale `deskRole === 'SALES'`. Do not duplicate manager/biller logic in screens; use `branch-permissions.ts` helpers.
+
+## Adding new role-gated UI
+
+- Gate with `getUserPermissions(user)` + existing `mfgCan*` / `getBranchNavProfile`.
+- Do not read role labels from AsyncStorage for access control.

@@ -6,6 +6,25 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
+    "dev:api": "node scripts/dev-api.mjs",
+    "dev:web": "pnpm --filter @gumasta/web dev",
+    "dev:mobile": "pnpm --filter @gumasta/mobile start",
+    "mobile:start": "pnpm --filter @gumasta/mobile start",
+    "mobile:start:clear": "pnpm --filter @gumasta/mobile start:clear",
+    "metro": "pnpm mobile:start:clear",
+    "mobile:android": "pnpm --filter @gumasta/mobile android",
+    "mobile:android:connect": "pnpm --filter @gumasta/mobile android:connect",
+    "android": "pnpm mobile:android",
+    "android:connect": "pnpm --filter @gumasta/mobile android:connect",
+    "android:pair": "pnpm --filter @gumasta/mobile android:pair",
+    "android:find-port": "pnpm --filter @gumasta/mobile android:find-port",
+    "android:reverse": "pnpm --filter @gumasta/mobile android:reverse",
+    "android:run": "pnpm --filter @gumasta/mobile android:run",
+    "android:attach": "pnpm --filter @gumasta/mobile android:attach",
+    "dev:mobile": "node scripts/dev-mobile-local.mjs",
+    "android:open": "pnpm --filter @gumasta/mobile android:open",
+    "android:logcat": "pnpm --filter @gumasta/mobile android:logcat",
+    "android:release": "pnpm --filter @gumasta/mobile android:release",
     "lint": "turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,json,md}\"",
     "db:generate": "turbo run db:generate",
@@ -17,7 +36,10 @@
     "db:seed-drytuch-fmcg": "turbo run db:seed-drytuch-fmcg",
     "db:seed-drytuch-store": "turbo run db:seed-drytuch-store",
     "db:seed-drytuch-dried-foods": "turbo run db:seed-drytuch-dried-foods",
-    "clean": "turbo run clean && rm -rf node_modules"
+    "clean": "turbo run clean && rm -rf node_modules",
+    "db:migrate-knowledge": "pnpm --filter @gumasta/database db:migrate-knowledge",
+    "knowledge:index-platform": "dotenv -e .env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/knowledge-index-platform.ts",
+    "knowledge:export-training": "dotenv -e .env -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/knowledge-export-training.ts"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
@@ -29,5 +51,14 @@
   "engines": {
     "node": ">=20.0.0",
     "pnpm": ">=9.0.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "@types/react": "19.0.10",
+      "@types/react-dom": "19.0.4"
+    },
+    "patchedDependencies": {
+      "react-native-bluetooth-escpos-printer@0.0.5": "patches/react-native-bluetooth-escpos-printer@0.0.5.patch"
+    }
   }
 }

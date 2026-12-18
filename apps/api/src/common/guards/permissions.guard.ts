@@ -1,6 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { IS_PUBLIC_KEY, PERMISSIONS_KEY } from '../decorators/auth.decorator';
+import { ANY_PERMISSIONS_KEY, IS_PUBLIC_KEY, PERMISSIONS_KEY } from '../decorators/auth.decorator';
 import { AuthenticatedUser } from '@gumasta/types';
 
 @Injectable()
@@ -13,6 +13,23 @@ export class PermissionsGuard implements CanActivate {
       context.getClass(),
     ]);
     if (isPublic) return true;
+
+    const anyPermissions = this.reflector.getAllAndOverride<string[]>(ANY_PERMISSIONS_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (anyPermissions?.length) {
+      const request = context.switchToHttp().getRequest();
+      const user = request.user as AuthenticatedUser;
+      if (!user) throw new ForbiddenException('User not authenticated');
+      const ok = anyPermissions.some((perm) => this.userHasPermission(user.permissions, perm));
+      if (!ok) {
+        throw new ForbiddenException(
+          `Missing one of required permissions: ${anyPermissions.join(', ')}`,
+        );
+      }
+      return true;
+    }
 
     const requiredPermissions = this.reflector.getAllAndOverride<string[]>(PERMISSIONS_KEY, [
       context.getHandler(),
@@ -29,7 +46,7 @@ export class PermissionsGuard implements CanActivate {
     }
 
     const hasPermission = requiredPermissions.every((perm) =>
-      user.permissions.includes(perm),
+      this.userHasPermission(user.permissions, perm),
     );
 
     if (!hasPermission) {
@@ -39,5 +56,17 @@ export class PermissionsGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  private userHasPermission(permissions: string[], required: string): boolean {
+    if (permissions.includes('*')) return true;
+    if (permissions.includes(required)) return true;
+    if (permissions.includes('cafe.manage') && required.startsWith('cafe.')) {
+      return true;
+    }
+    if (permissions.includes('manufacture.manage') && required.startsWith('manufacture.gate.')) {
+      return true;
+    }
+    return false;
   }
 }

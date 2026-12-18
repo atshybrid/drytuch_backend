@@ -1,0 +1,12 @@
+---
+description: Stock → Return to depot screen (outlet to depot, admin approval)
+alwaysApply: true
+---
+- Source of truth: `reference/hivery-return-to-depot.html` + PNGs rt1-rt4. Code: `returnscreen/`. Presentational; data via ONE adapter. Keep the existing Stock top bar, tabs (On hand / Request / Received / Return) and bottom tab bar.
+- Order: title + one-line subtitle → 3-step strip (Submit, Approve, Depot) with (i) button → segmented "New return | My returns (n)" → items list → Reason chips → optional note → sticky footer.
+- The old long paragraph and the plain text rows are removed. Approval rules live in the (i) bottom sheet, not on the page.
+- Item row: SKU small caps line, name 15px bold (title case, never ALL CAPS), "On hand n" + "Return all" link, stepper capped at on-hand. Selected row = green soft background + green border.
+- ONE primary action: footer button. Disabled copy tells why ("Select items to return", "Choose a reason"). Enabled "Review & submit" → review sheet → "Submit for approval". Never submit 0 lines.
+- Never show "Submit 0 line(s)". Quantities cannot exceed on hand. Items with on hand 0 are dimmed and cannot be selected.
+- After submit: switch to My returns, new card expanded as Pending approval, toast "Sent to <approver> for approval". Stock numbers do NOT change until depot receives.
+- Colors: white on #F1F5F0, green #2E5E3E. Amber = pending, red only for Rejected. Tabular numerals for all quantities. No new libraries.

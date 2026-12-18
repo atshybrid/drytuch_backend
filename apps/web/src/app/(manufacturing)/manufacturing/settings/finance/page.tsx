@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Gift, Plus, Percent, Tag } from 'lucide-react';
+import { Gift, Pencil, Plus, Tag, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { manufacturingApi } from '@/lib/api/manufacturing';
 import { ApiError } from '@/lib/api/client';
 import { cn, formatInr } from '@/lib/utils';
+import { PaymentSlabsPanel } from '@/components/manufacturing/payment-slabs-panel';
 import {
   MfgBtn,
   MfgCard,
@@ -14,15 +15,35 @@ import {
   MfgInput,
   MfgPageHeader,
   MfgSelect,
+  MfgResponsiveTable,
   MfgStatusChip,
 } from '@/components/manufacturing/manufacturing-ui';
 
 type FinanceConfig = {
   enableOverdueInterest: boolean;
+  enableCashDiscount: boolean;
   defaultAnnualRate: number;
   graceDaysAfterDue: number;
   minInterestAmount: number;
   creditNoteValidityDays: number;
+};
+
+type CashDiscountSlab = {
+  id: string;
+  name: string;
+  maxDays: number;
+  discountPercent: number;
+  sortOrder: number;
+  isActive: boolean;
+};
+
+type InterestSlabTier = {
+  id?: string;
+  name: string;
+  fromDays: number;
+  toDays?: number | null;
+  annualRatePercent: number;
+  sortOrder?: number;
 };
 
 type InterestSlab = {
@@ -30,6 +51,9 @@ type InterestSlab = {
   name: string;
   annualRate: number;
   graceDaysAfterDue: number;
+  gstApplicable?: boolean;
+  gstRatePercent?: number;
+  tiers?: InterestSlabTier[];
   isDefault: boolean;
   isActive: boolean;
 };
@@ -72,6 +96,7 @@ type SalesScheme = {
 
 const DEFAULT_CONFIG: FinanceConfig = {
   enableOverdueInterest: false,
+  enableCashDiscount: true,
   defaultAnnualRate: 18,
   graceDaysAfterDue: 0,
   minInterestAmount: 1,
@@ -83,16 +108,25 @@ const SCHEME_TYPES = [
   { id: 'QTY_TARGET', label: 'Quantity target (kg)' },
 ] as const;
 
-const FREE_GRANT_TYPES = [
-  { id: 'SAME_AS_BOUGHT', label: 'Same item as purchased (any variant)' },
-  { id: 'OTHER_PRODUCT', label: 'Another product (pick SKU optional)' },
-  { id: 'SPECIFIC_VARIANT', label: 'Specific free SKU' },
+/** User-facing: only 2 choices — backend still uses grant types. */
+const FREE_ITEM_CHOICES = [
+  {
+    id: 'SAME_AS_BOUGHT' as const,
+    label: 'Same item they bought',
+    hint: 'Buy 500g → free 500g. Buy 1kg → free 1kg.',
+  },
+  {
+    id: 'FIXED_FREE' as const,
+    label: 'Fixed free item (always this SKU)',
+    hint: 'Example: buy any honey pack → always free 250g jar.',
+  },
 ] as const;
 
 function parseFinanceConfig(raw: unknown): FinanceConfig {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   return {
     enableOverdueInterest: o.enableOverdueInterest === true,
+    enableCashDiscount: o.enableCashDiscount !== false,
     defaultAnnualRate: Number(o.defaultAnnualRate) || DEFAULT_CONFIG.defaultAnnualRate,
     graceDaysAfterDue: Number(o.graceDaysAfterDue) || 0,
     minInterestAmount: Number(o.minInterestAmount) ?? DEFAULT_CONFIG.minInterestAmount,
@@ -121,21 +155,140 @@ function freeItemSummary(
 
 function schemeSummary(s: SalesScheme, _variantOptions: Array<{ id: string; label: string }>) {
   if (s.schemeType === 'VALUE_TARGET') {
-    return `Taxable target ${formatInr(s.targetValue ?? 0)} · reward ${formatInr(s.rewardAmount ?? 0)}`;
+    return `Each paid bill ≥ ${formatInr(s.targetValue ?? 0)} taxable → ${formatInr(s.rewardAmount ?? 0)}`;
   }
-  return `Target ${s.targetQtyKg ?? '?'} kg · reward ${formatInr(s.rewardAmount ?? 0)}`;
+  return `Each paid bill ≥ ${s.targetQtyKg ?? '?'} kg → ${formatInr(s.rewardAmount ?? 0)}`;
+}
+
+function toDateInput(v?: string | null) {
+  if (!v) return '';
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+}
+
+function FinanceTableShell({
+  title,
+  subtitle,
+  count,
+  accent,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  count: number;
+  accent: 'emerald' | 'violet' | 'amber';
+  children: ReactNode;
+}) {
+  const accentBar = {
+    emerald: 'from-emerald-600 to-teal-600',
+    violet: 'from-violet-600 to-purple-600',
+    amber: 'from-amber-500 to-orange-500',
+  }[accent];
+  return (
+    <div className="rounded-2xl border border-stone-200/90 bg-white shadow-sm overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-4 py-3 bg-gradient-to-r from-stone-50/90 to-white">
+        <div>
+          <p className="text-sm font-semibold text-stone-900">{title}</p>
+          {subtitle ? <p className="text-xs text-stone-500 mt-0.5">{subtitle}</p> : null}
+        </div>
+        <span
+          className={cn(
+            'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold text-white bg-gradient-to-r',
+            accentBar,
+          )}
+        >
+          {count} {count === 1 ? 'row' : 'rows'}
+        </span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function FinanceRowActions({
+  onEdit,
+  onToggle,
+  isActive,
+  disabled,
+}: {
+  onEdit: () => void;
+  onToggle: () => void;
+  isActive: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-1.5">
+      <button
+        type="button"
+        title="Edit"
+        disabled={disabled}
+        onClick={onEdit}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:bg-stone-50 disabled:opacity-50"
+      >
+        <Pencil size={14} />
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onToggle}
+        className={cn(
+          'rounded-lg px-2.5 py-1.5 text-xs font-semibold min-w-[4.5rem]',
+          isActive
+            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200/80'
+            : 'bg-stone-100 text-stone-500 hover:bg-stone-200/80',
+        )}
+      >
+        {isActive ? 'Active' : 'Off'}
+      </button>
+    </div>
+  );
+}
+
+function FinanceFormPanel({
+  title,
+  editing,
+  onCancel,
+  children,
+  accent,
+}: {
+  title: string;
+  editing: boolean;
+  onCancel?: () => void;
+  children: ReactNode;
+  accent: 'emerald' | 'violet' | 'amber';
+}) {
+  const border = {
+    emerald: 'border-emerald-200/80 bg-emerald-50/30',
+    violet: 'border-violet-200/80 bg-violet-50/20',
+    amber: 'border-amber-200/80 bg-amber-50/30',
+  }[accent];
+  return (
+    <div className={cn('rounded-2xl border p-4 space-y-3', border)}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-stone-900">
+          {editing ? `Edit — ${title}` : `Create — ${title}`}
+        </p>
+        {editing && onCancel ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-stone-600 hover:bg-white/80"
+          >
+            <X size={14} /> Cancel
+          </button>
+        ) : null}
+      </div>
+      {children}
+    </div>
+  );
 }
 
 export default function ManufacturingFinanceSettingsPage() {
   const qc = useQueryClient();
   const [activeTab, setActiveTab] = useState<'credit' | 'freeQty' | 'schemes'>('credit');
+  const [editingFreeId, setEditingFreeId] = useState<string | null>(null);
+  const [editingSchemeId, setEditingSchemeId] = useState<string | null>(null);
   const [config, setConfig] = useState<FinanceConfig>(DEFAULT_CONFIG);
-  const [slabForm, setSlabForm] = useState({
-    name: '',
-    annualRate: '18',
-    graceDaysAfterDue: '0',
-    isDefault: false,
-  });
   const [schemeForm, setSchemeForm] = useState({
     name: '',
     schemeType: 'VALUE_TARGET' as SalesScheme['schemeType'],
@@ -151,13 +304,15 @@ export default function ManufacturingFinanceSettingsPage() {
   const [freeForm, setFreeForm] = useState({
     name: '',
     buyTenantProductId: '',
+    /** empty = all variants of product; set = only this SKU counts toward buy qty */
     buyVariantId: '',
-    freeGrantType: 'SAME_AS_BOUGHT' as FreeItemScheme['freeGrantType'],
+    /** SAME_AS_BOUGHT | FIXED_FREE (UI only; mapped on save) */
+    freeChoice: 'SAME_AS_BOUGHT' as 'SAME_AS_BOUGHT' | 'FIXED_FREE',
     freeTenantProductId: '',
     freeVariantId: '',
-    buyQty: '1',
+    buyQty: '10',
     freeQty: '1',
-    partnerKinds: [] as string[],
+    partnerKinds: ['DEALER', 'DISTRIBUTOR'] as string[],
     validFrom: '',
     validTo: '',
     notes: '',
@@ -180,7 +335,7 @@ export default function ManufacturingFinanceSettingsPage() {
 
   const invQ = useQuery({
     queryKey: ['mfg-inv-fg-schemes'],
-    queryFn: () => manufacturingApi.inventory('FINISHED_GOOD'),
+    queryFn: () => manufacturingApi.inventory({ kind: 'FINISHED_GOOD' }),
   });
 
   const productOptions = useMemo(() => {
@@ -207,6 +362,38 @@ export default function ManufacturingFinanceSettingsPage() {
     );
   }, [productOptions]);
 
+  const selectedBuyProduct = useMemo(
+    () => productOptions.find((p) => p.id === freeForm.buyTenantProductId),
+    [productOptions, freeForm.buyTenantProductId],
+  );
+
+  const buyProductVariants = useMemo(
+    () => variantOptions.filter((v) => v.productId === freeForm.buyTenantProductId),
+    [variantOptions, freeForm.buyTenantProductId],
+  );
+
+  const freeSchemePreview = useMemo(() => {
+    if (!freeForm.buyTenantProductId) return null;
+    const productName = selectedBuyProduct?.label.split(' · ')[0] ?? 'product';
+    const buyTarget =
+      freeForm.buyVariantId
+        ? buyProductVariants.find((v) => v.id === freeForm.buyVariantId)?.label ?? 'one SKU'
+        : `any pack of ${productName}`;
+    const buyN = Number(freeForm.buyQty) || 1;
+    const freeN = Number(freeForm.freeQty) || 1;
+    let freeWhat = 'same pack they purchased';
+    if (freeForm.freeChoice === 'FIXED_FREE') {
+      const freeSku = variantOptions.find((v) => v.id === freeForm.freeVariantId);
+      const freeProd = productOptions.find((p) => p.id === freeForm.freeTenantProductId);
+      freeWhat = freeSku?.label.split(' — ').pop() ?? freeProd?.label.split(' · ')[0] ?? 'selected free item';
+    }
+    const partners =
+      freeForm.partnerKinds.length === 0
+        ? 'all partners'
+        : freeForm.partnerKinds.join(' / ');
+    return `When ${partners} buy ${buyN} × ${buyTarget} → add ${freeN} × ${freeWhat} free on bill (₹0, GST on paid qty only).`;
+  }, [freeForm, selectedBuyProduct, buyProductVariants, variantOptions, productOptions]);
+
   useEffect(() => {
     const data = settingsQ.data;
     if (!data) return;
@@ -223,6 +410,10 @@ export default function ManufacturingFinanceSettingsPage() {
     []
   ) as InterestSlab[];
 
+  const cashDiscountSlabs = (
+    (settingsQ.data as { cashDiscountSlabs?: CashDiscountSlab[] })?.cashDiscountSlabs ?? []
+  ) as CashDiscountSlab[];
+
   const schemes = (schemesQ.data?.schemes ?? []) as SalesScheme[];
   const freeSchemes = (freeSchemesQ.data?.schemes ?? []) as FreeItemScheme[];
 
@@ -235,36 +426,42 @@ export default function ManufacturingFinanceSettingsPage() {
     onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Save failed'),
   });
 
-  const createSlab = useMutation({
-    mutationFn: () =>
-      manufacturingApi.createInterestSlab({
-        name: slabForm.name.trim(),
-        annualRate: Number(slabForm.annualRate),
-        graceDaysAfterDue: Number(slabForm.graceDaysAfterDue),
-        isDefault: slabForm.isDefault,
-      }),
-    onSuccess: () => {
-      toast.success('Interest slab created');
-      setSlabForm({ name: '', annualRate: '18', graceDaysAfterDue: '0', isDefault: false });
-      qc.invalidateQueries({ queryKey: ['mfg-finance-settings'] });
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Could not create slab'),
-  });
+  const resetSchemeForm = () => {
+    setEditingSchemeId(null);
+    setSchemeForm({
+      name: '',
+      schemeType: 'VALUE_TARGET',
+      windowDays: '30',
+      targetValue: '',
+      targetQtyKg: '',
+      rewardAmount: '',
+      partnerKinds: [],
+      validFrom: '',
+      validTo: '',
+      notes: '',
+    });
+  };
 
-  const toggleSlab = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
-      manufacturingApi.updateInterestSlab(id, { isActive }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['mfg-finance-settings'] });
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Update failed'),
-  });
+  const loadSchemeForEdit = (s: SalesScheme) => {
+    setEditingSchemeId(s.id);
+    setSchemeForm({
+      name: s.name,
+      schemeType: s.schemeType,
+      windowDays: String(s.windowDays ?? 30),
+      targetValue: s.targetValue != null ? String(s.targetValue) : '',
+      targetQtyKg: s.targetQtyKg != null ? String(s.targetQtyKg) : '',
+      rewardAmount: s.rewardAmount != null ? String(s.rewardAmount) : '',
+      partnerKinds: s.partnerKinds ?? [],
+      validFrom: toDateInput(s.validFrom),
+      validTo: toDateInput(s.validTo),
+      notes: s.notes ?? '',
+    });
+  };
 
-  const createScheme = useMutation({
+  const saveScheme = useMutation({
     mutationFn: () => {
       const body: Record<string, unknown> = {
         name: schemeForm.name.trim(),
-        schemeType: schemeForm.schemeType,
         windowDays: Number(schemeForm.windowDays) || 30,
         partnerKinds: schemeForm.partnerKinds.length ? schemeForm.partnerKinds : undefined,
         validFrom: schemeForm.validFrom || undefined,
@@ -278,69 +475,108 @@ export default function ManufacturingFinanceSettingsPage() {
         body.targetQtyKg = Number(schemeForm.targetQtyKg);
         body.rewardAmount = Number(schemeForm.rewardAmount);
       }
+      if (editingSchemeId) {
+        return manufacturingApi.updateSalesScheme(editingSchemeId, body);
+      }
+      body.schemeType = schemeForm.schemeType;
       return manufacturingApi.createSalesScheme(body);
     },
     onSuccess: () => {
-      toast.success('Sales scheme created');
-      setSchemeForm({
-        name: '',
-        schemeType: 'VALUE_TARGET',
-        windowDays: '30',
-        targetValue: '',
-        targetQtyKg: '',
-        rewardAmount: '',
-        partnerKinds: [],
-        validFrom: '',
-        validTo: '',
-        notes: '',
-      });
+      toast.success(editingSchemeId ? 'Reward scheme updated' : 'Reward scheme created');
+      resetSchemeForm();
       qc.invalidateQueries({ queryKey: ['mfg-sales-schemes'] });
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Could not create scheme'),
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Could not save scheme'),
   });
 
-  const createFreeScheme = useMutation({
+  const toggleRewardScheme = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      manufacturingApi.updateSalesScheme(id, { isActive }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['mfg-sales-schemes'] }),
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Update failed'),
+  });
+
+  const resetFreeForm = () => {
+    setEditingFreeId(null);
+    setFreeForm({
+      name: '',
+      buyTenantProductId: '',
+      buyVariantId: '',
+      freeChoice: 'SAME_AS_BOUGHT',
+      freeTenantProductId: '',
+      freeVariantId: '',
+      buyQty: '10',
+      freeQty: '1',
+      partnerKinds: ['DEALER', 'DISTRIBUTOR'],
+      validFrom: '',
+      validTo: '',
+      notes: '',
+    });
+  };
+
+  const loadFreeForEdit = (s: FreeItemScheme) => {
+    setEditingFreeId(s.id);
+    setFreeForm({
+      name: s.name,
+      buyTenantProductId: s.buyTenantProductId ?? '',
+      buyVariantId: s.buyVariantId ?? '',
+      freeChoice: s.freeGrantType === 'SAME_AS_BOUGHT' ? 'SAME_AS_BOUGHT' : 'FIXED_FREE',
+      freeTenantProductId: s.freeTenantProductId ?? '',
+      freeVariantId: s.freeVariantId ?? '',
+      buyQty: String(s.buyQty),
+      freeQty: String(s.freeQty),
+      partnerKinds: s.partnerKinds?.length ? s.partnerKinds : ['DEALER', 'DISTRIBUTOR'],
+      validFrom: toDateInput(s.validFrom),
+      validTo: toDateInput(s.validTo),
+      notes: s.notes ?? '',
+    });
+  };
+
+  const buildFreeSchemeBody = () => {
+    const freeGrantType =
+      freeForm.freeChoice === 'SAME_AS_BOUGHT' ? 'SAME_AS_BOUGHT' : 'SPECIFIC_VARIANT';
+    const body: Record<string, unknown> = {
+      name: freeForm.name.trim(),
+      buyTenantProductId: freeForm.buyTenantProductId || undefined,
+      buyVariantId: freeForm.buyVariantId || undefined,
+      freeGrantType,
+      buyQty: Number(freeForm.buyQty) || 1,
+      freeQty: Number(freeForm.freeQty) || 1,
+      partnerKinds: freeForm.partnerKinds.length ? freeForm.partnerKinds : undefined,
+      validFrom: freeForm.validFrom || undefined,
+      validTo: freeForm.validTo || undefined,
+      notes: freeForm.notes.trim() || undefined,
+    };
+    if (freeForm.freeChoice === 'FIXED_FREE') {
+      if (!freeForm.freeVariantId) throw new Error('Select which item is given free');
+      body.freeVariantId = freeForm.freeVariantId;
+      const freeVar = variantOptions.find((v) => v.id === freeForm.freeVariantId);
+      if (freeVar) body.freeTenantProductId = freeVar.productId;
+    }
+    return body;
+  };
+
+  const saveFreeScheme = useMutation({
     mutationFn: () => {
-      const body: Record<string, unknown> = {
-        name: freeForm.name.trim(),
-        buyTenantProductId: freeForm.buyTenantProductId || undefined,
-        buyVariantId: freeForm.buyVariantId || undefined,
-        freeGrantType: freeForm.freeGrantType,
-        buyQty: Number(freeForm.buyQty) || 1,
-        freeQty: Number(freeForm.freeQty) || 1,
-        partnerKinds: freeForm.partnerKinds.length ? freeForm.partnerKinds : undefined,
-        validFrom: freeForm.validFrom || undefined,
-        validTo: freeForm.validTo || undefined,
-        notes: freeForm.notes.trim() || undefined,
-      };
-      if (freeForm.freeGrantType === 'OTHER_PRODUCT') {
-        body.freeTenantProductId = freeForm.freeTenantProductId;
-        if (freeForm.freeVariantId) body.freeVariantId = freeForm.freeVariantId;
-      }
-      if (freeForm.freeGrantType === 'SPECIFIC_VARIANT') {
-        body.freeVariantId = freeForm.freeVariantId;
+      const body = buildFreeSchemeBody();
+      if (editingFreeId) {
+        return manufacturingApi.updateFreeItemScheme(editingFreeId, body);
       }
       return manufacturingApi.createFreeItemScheme(body);
     },
     onSuccess: () => {
-      toast.success('Free qty scheme created');
-      setFreeForm({
-        name: '',
-        buyTenantProductId: '',
-        buyVariantId: '',
-        freeGrantType: 'SAME_AS_BOUGHT',
-        freeTenantProductId: '',
-        freeVariantId: '',
-        buyQty: '1',
-        freeQty: '1',
-        partnerKinds: [],
-        validFrom: '',
-        validTo: '',
-        notes: '',
-      });
+      toast.success(editingFreeId ? 'Free qty scheme updated' : 'Free qty scheme created');
+      resetFreeForm();
       qc.invalidateQueries({ queryKey: ['mfg-free-item-schemes'] });
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Could not create scheme'),
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Could not save scheme'),
+  });
+
+  const toggleFreeScheme = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      manufacturingApi.updateFreeItemScheme(id, { isActive }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['mfg-free-item-schemes'] }),
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Update failed'),
   });
 
   const togglePartnerKind = (kind: string) => {
@@ -366,7 +602,7 @@ export default function ManufacturingFinanceSettingsPage() {
       <MfgPageHeader
         eyebrow="Finance"
         title="Finance settings"
-        subtitle="Credit & overdue interest · dealer sales schemes"
+        subtitle="Payment slabs · dealer sales schemes"
         breadcrumb={[
           { label: 'Dashboard', href: '/manufacturing' },
           { label: 'Finance settings' },
@@ -384,7 +620,7 @@ export default function ManufacturingFinanceSettingsPage() {
               : 'text-stone-600 hover:text-stone-900',
           )}
         >
-          Credit & overdue interest
+          Payment plan
         </button>
         <button
           type="button"
@@ -396,7 +632,7 @@ export default function ManufacturingFinanceSettingsPage() {
               : 'text-stone-600 hover:text-stone-900',
           )}
         >
-          Free qty schemes
+          Free qty schemes{freeSchemes.length ? ` (${freeSchemes.length})` : ''}
         </button>
         <button
           type="button"
@@ -408,53 +644,20 @@ export default function ManufacturingFinanceSettingsPage() {
               : 'text-stone-600 hover:text-stone-900',
           )}
         >
-          Reward schemes (₹)
+          Reward schemes (₹){schemes.length ? ` (${schemes.length})` : ''}
         </button>
       </div>
 
       {activeTab === 'credit' ? (
       <>
-      <MfgCard padding="sm" className="space-y-4">
-        <div className="flex items-center gap-2">
-          <Percent size={18} className="text-emerald-700" aria-hidden />
-          <p className="text-sm font-semibold text-stone-900">Overdue interest</p>
-        </div>
-        <label className="flex items-center gap-2 text-sm text-stone-700 cursor-pointer">
-          <input
-            type="checkbox"
-            className="rounded border-stone-300"
-            checked={config.enableOverdueInterest}
-            onChange={(e) => setConfig((c) => ({ ...c, enableOverdueInterest: e.target.checked }))}
-          />
-          Enable overdue interest on open credit bills
-        </label>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <MfgField label="Default annual rate (%)">
-            <MfgInput
-              type="number"
-              min={0}
-              step="0.01"
-              value={String(config.defaultAnnualRate)}
-              onChange={(e) => setConfig((c) => ({ ...c, defaultAnnualRate: Number(e.target.value) }))}
-            />
-          </MfgField>
-          <MfgField label="Grace days after due">
-            <MfgInput
-              type="number"
-              min={0}
-              value={String(config.graceDaysAfterDue)}
-              onChange={(e) => setConfig((c) => ({ ...c, graceDaysAfterDue: Number(e.target.value) }))}
-            />
-          </MfgField>
-          <MfgField label="Min interest amount (₹)">
-            <MfgInput
-              type="number"
-              min={0}
-              step="0.01"
-              value={String(config.minInterestAmount)}
-              onChange={(e) => setConfig((c) => ({ ...c, minInterestAmount: Number(e.target.value) }))}
-            />
-          </MfgField>
+      <PaymentSlabsPanel
+        cashDiscountSlabs={cashDiscountSlabs}
+        interestSlabs={slabs}
+      />
+
+      <MfgCard padding="sm" className="space-y-3">
+        <p className="text-sm font-semibold text-stone-900">Other settings</p>
+        <div className="grid gap-3 sm:grid-cols-2 max-w-xl">
           <MfgField label="Scheme reward validity (days)">
             <MfgInput
               type="number"
@@ -467,170 +670,99 @@ export default function ManufacturingFinanceSettingsPage() {
           </MfgField>
         </div>
         <MfgBtn onClick={() => saveSettings.mutate()} disabled={saveSettings.isPending}>
-          Save interest settings
+          Save
         </MfgBtn>
-      </MfgCard>
-
-      <MfgCard padding="sm" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-sm font-semibold text-stone-900">Interest slabs</p>
-            <p className="text-xs text-stone-500">Partner-specific rates · one default slab</p>
-          </div>
-        </div>
-
-        {slabs.length > 0 ? (
-          <div className="overflow-x-auto rounded-xl border border-stone-200/80">
-            <table className="w-full min-w-[520px] text-sm border-collapse">
-              <thead className="bg-stone-50/95 text-xs font-semibold uppercase tracking-wide text-stone-500">
-                <tr>
-                  <th className="py-2.5 px-3 text-left">Name</th>
-                  <th className="py-2.5 px-3 text-right">Rate %</th>
-                  <th className="py-2.5 px-3 text-right">Grace days</th>
-                  <th className="py-2.5 px-3 text-left">Flags</th>
-                  <th className="py-2.5 px-3 text-right">Active</th>
-                </tr>
-              </thead>
-              <tbody>
-                {slabs.map((s) => (
-                  <tr key={s.id} className="border-t border-stone-100 hover:bg-stone-50/60">
-                    <td className="py-2.5 px-3 font-medium text-stone-800">{s.name}</td>
-                    <td className="py-2.5 px-3 text-right tabular-nums">{s.annualRate}%</td>
-                    <td className="py-2.5 px-3 text-right tabular-nums">{s.graceDaysAfterDue}</td>
-                    <td className="py-2.5 px-3">
-                      {s.isDefault ? <MfgStatusChip status="DEFAULT" /> : null}
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <button
-                        type="button"
-                        className={cn(
-                          'rounded-lg px-2 py-1 text-xs font-medium',
-                          s.isActive
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-stone-100 text-stone-500',
-                        )}
-                        onClick={() => toggleSlab.mutate({ id: s.id, isActive: !s.isActive })}
-                        disabled={toggleSlab.isPending}
-                      >
-                        {s.isActive ? 'Active' : 'Inactive'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-sm text-stone-500">No interest slabs yet.</p>
-        )}
-
-        <div className="border-t border-stone-100 pt-4 space-y-3">
-          <p className="text-xs font-semibold text-stone-700">Add slab</p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <MfgField label="Name">
-              <MfgInput
-                value={slabForm.name}
-                onChange={(e) => setSlabForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Standard B2B"
-              />
-            </MfgField>
-            <MfgField label="Annual rate (%)">
-              <MfgInput
-                type="number"
-                min={0}
-                value={slabForm.annualRate}
-                onChange={(e) => setSlabForm((f) => ({ ...f, annualRate: e.target.value }))}
-              />
-            </MfgField>
-            <MfgField label="Grace days">
-              <MfgInput
-                type="number"
-                min={0}
-                value={slabForm.graceDaysAfterDue}
-                onChange={(e) => setSlabForm((f) => ({ ...f, graceDaysAfterDue: e.target.value }))}
-              />
-            </MfgField>
-            <MfgField label="Default">
-              <label className="flex min-h-[38px] items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="rounded border-stone-300"
-                  checked={slabForm.isDefault}
-                  onChange={(e) => setSlabForm((f) => ({ ...f, isDefault: e.target.checked }))}
-                />
-                Set as default
-              </label>
-            </MfgField>
-          </div>
-          <MfgBtn
-            size="sm"
-            onClick={() => createSlab.mutate()}
-            disabled={!slabForm.name.trim() || createSlab.isPending}
-          >
-            <Plus size={14} /> Add slab
-          </MfgBtn>
-        </div>
       </MfgCard>
       </>
       ) : null}
 
       {activeTab === 'freeQty' ? (
       <MfgCard padding="sm" className="space-y-4">
-        <div className="rounded-lg border border-violet-200 bg-violet-50/80 px-3 py-2 text-xs text-violet-950">
-          <p className="font-semibold">Free item schemes (stock movement)</p>
-          <p className="mt-1">
-            Separate from ₹ reward schemes. Buy product applies to <strong>all variants</strong> of
-            that item. Free line is added on bill at ₹0 — GST on paid qty only.
+        <div className="rounded-lg border border-violet-200 bg-violet-50/80 px-3 py-2 text-xs text-violet-950 space-y-1">
+          <p className="font-semibold">Free qty on bill (stock) — not ₹ reward</p>
+          <p>
+            Bill lo paid items meeda GST. Free line ₹0 ga add avutundi. Reward schemes (₹) vere tab lo.
+          </p>
+          <p className="text-violet-800">
+            <strong>Example:</strong> Buy 10 honey (any size) → 1 jar free. Or buy 10 × 500g → 1 × 500g free.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Gift size={18} className="text-violet-700" aria-hidden />
           <div>
             <p className="text-sm font-semibold text-stone-900">Buy X · get Y free</p>
-            <p className="text-xs text-stone-500">Product-level · same or other free item</p>
+            <p className="text-xs text-stone-500">3 steps below — preview shows exact rule</p>
           </div>
         </div>
 
-        {freeSchemes.length > 0 ? (
-          <div className="overflow-x-auto rounded-xl border border-stone-200/80">
-            <table className="w-full min-w-[560px] text-sm border-collapse">
-              <thead className="bg-stone-50/95 text-xs font-semibold uppercase tracking-wide text-stone-500">
-                <tr>
-                  <th className="py-2.5 px-3 text-left">Scheme</th>
-                  <th className="py-2.5 px-3 text-left">Rule</th>
-                  <th className="py-2.5 px-3 text-left">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {freeSchemes.map((s) => (
-                  <tr key={s.id} className="border-t border-stone-100">
-                    <td className="py-2.5 px-3 font-medium">{s.name}</td>
-                    <td className="py-2.5 px-3 text-xs text-stone-600">
-                      {freeItemSummary(s, productOptions, variantOptions)}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <MfgStatusChip status={s.isActive ? 'AVAILABLE' : 'CANCELLED'} />
-                    </td>
+        <FinanceTableShell
+          title="Active free qty schemes"
+          subtitle="Stock movement on bill · ₹0 free lines"
+          count={freeSchemes.length}
+          accent="violet"
+        >
+          {freeSchemes.length > 0 ? (
+            <MfgResponsiveTable className="border-0 shadow-none rounded-none">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b border-stone-100 bg-violet-50/40 text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    <th className="py-3 px-4 text-left">Scheme</th>
+                    <th className="py-3 px-4 text-left">Rule</th>
+                    <th className="py-3 px-4 text-left">Partners</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-sm text-stone-500">No free qty schemes yet.</p>
-        )}
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {freeSchemes.map((s) => (
+                    <tr
+                      key={s.id}
+                      className={cn(
+                        'hover:bg-violet-50/30 transition-colors',
+                        editingFreeId === s.id && 'bg-violet-50/60',
+                      )}
+                    >
+                      <td className="py-3 px-4 font-medium text-stone-900">{s.name}</td>
+                      <td className="py-3 px-4 text-xs text-stone-600 max-w-md">
+                        {freeItemSummary(s, productOptions, variantOptions)}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-stone-500">
+                        {s.partnerKinds?.length ? s.partnerKinds.join(', ') : 'All'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <FinanceRowActions
+                          isActive={s.isActive}
+                          disabled={toggleFreeScheme.isPending || saveFreeScheme.isPending}
+                          onEdit={() => loadFreeForEdit(s)}
+                          onToggle={() => toggleFreeScheme.mutate({ id: s.id, isActive: !s.isActive })}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </MfgResponsiveTable>
+          ) : (
+            <p className="px-4 py-8 text-center text-sm text-stone-500">No free qty schemes yet.</p>
+          )}
+        </FinanceTableShell>
 
-        <div className="border-t border-stone-100 pt-4 space-y-3">
-          <p className="text-xs font-semibold text-stone-700">Create free qty scheme</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <MfgField label="Name">
-              <MfgInput
-                value={freeForm.name}
-                onChange={(e) => setFreeForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Rose petal promo"
-              />
-            </MfgField>
-            <MfgField label="Buy product" hint="All variants of this product qualify">
+        <FinanceFormPanel
+          title="free qty scheme"
+          editing={Boolean(editingFreeId)}
+          onCancel={resetFreeForm}
+          accent="violet"
+        >
+          <MfgField label="Scheme name">
+            <MfgInput
+              value={freeForm.name}
+              onChange={(e) => setFreeForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="Rose petal promo"
+            />
+          </MfgField>
+
+          <div className="rounded-xl border border-stone-200/90 bg-stone-50/50 p-3 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-stone-500">Step 1 — What must they buy?</p>
+            <MfgField label="Product" hint="Usually pick product; all pack sizes count together">
               <MfgSelect
                 value={freeForm.buyTenantProductId}
                 onChange={(e) =>
@@ -647,88 +779,90 @@ export default function ManufacturingFinanceSettingsPage() {
                 ))}
               </MfgSelect>
             </MfgField>
-            <MfgField label="Or restrict to one SKU (optional)">
-              <MfgSelect
-                value={freeForm.buyVariantId}
-                onChange={(e) => setFreeForm((f) => ({ ...f, buyVariantId: e.target.value }))}
+            {freeForm.buyTenantProductId && buyProductVariants.length > 1 ? (
+              <MfgField
+                label="Which packs count toward buy qty?"
+                hint="Most schemes: all sizes. Use one SKU only if rule is pack-specific."
               >
-                <option value="">Any variant of product above</option>
-                {variantOptions
-                  .filter((v) => !freeForm.buyTenantProductId || v.productId === freeForm.buyTenantProductId)
-                  .map((v) => (
-                    <option key={v.id} value={v.id}>{v.label}</option>
+                <MfgSelect
+                  value={freeForm.buyVariantId}
+                  onChange={(e) => setFreeForm((f) => ({ ...f, buyVariantId: e.target.value }))}
+                >
+                  <option value="">All packs of this product (250g + 500g + …)</option>
+                  {buyProductVariants.map((v) => (
+                    <option key={v.id} value={v.id}>Only: {v.label}</option>
                   ))}
-              </MfgSelect>
-            </MfgField>
-            <MfgField label="Free item rule">
-              <MfgSelect
-                value={freeForm.freeGrantType}
-                onChange={(e) =>
-                  setFreeForm((f) => ({
-                    ...f,
-                    freeGrantType: e.target.value as FreeItemScheme['freeGrantType'],
-                    freeTenantProductId: '',
-                    freeVariantId: '',
-                  }))
-                }
-              >
-                {FREE_GRANT_TYPES.map((t) => (
-                  <option key={t.id} value={t.id}>{t.label}</option>
-                ))}
-              </MfgSelect>
-            </MfgField>
-            {freeForm.freeGrantType === 'OTHER_PRODUCT' ? (
-              <>
-                <MfgField label="Free product">
-                  <MfgSelect
-                    value={freeForm.freeTenantProductId}
-                    onChange={(e) =>
-                      setFreeForm((f) => ({ ...f, freeTenantProductId: e.target.value, freeVariantId: '' }))
-                    }
-                  >
-                    <option value="">Select product…</option>
-                    {productOptions.map((p) => (
-                      <option key={p.id} value={p.id}>{p.label}</option>
-                    ))}
-                  </MfgSelect>
-                </MfgField>
-                <MfgField label="Free SKU (optional)">
-                  <MfgSelect
-                    value={freeForm.freeVariantId}
-                    onChange={(e) => setFreeForm((f) => ({ ...f, freeVariantId: e.target.value }))}
-                  >
-                    <option value="">Default variant</option>
-                    {variantOptions
-                      .filter((v) => v.productId === freeForm.freeTenantProductId)
-                      .map((v) => (
-                        <option key={v.id} value={v.id}>{v.label}</option>
-                      ))}
-                  </MfgSelect>
-                </MfgField>
-              </>
+                </MfgSelect>
+              </MfgField>
             ) : null}
-            {freeForm.freeGrantType === 'SPECIFIC_VARIANT' ? (
-              <MfgField label="Free SKU">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <MfgField label="Buy quantity (paid)" hint="How many paid units trigger one free set">
+                <MfgInput
+                  type="number"
+                  min={1}
+                  value={freeForm.buyQty}
+                  onChange={(e) => setFreeForm((f) => ({ ...f, buyQty: e.target.value }))}
+                />
+              </MfgField>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-stone-200/90 bg-stone-50/50 p-3 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-stone-500">Step 2 — What is free?</p>
+            <div className="space-y-2">
+              {FREE_ITEM_CHOICES.map((choice) => (
+                <label
+                  key={choice.id}
+                  className={cn(
+                    'flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors',
+                    freeForm.freeChoice === choice.id
+                      ? 'border-violet-400 bg-violet-50/60'
+                      : 'border-stone-200 bg-white hover:border-stone-300',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="freeChoice"
+                    className="mt-0.5"
+                    checked={freeForm.freeChoice === choice.id}
+                    onChange={() =>
+                      setFreeForm((f) => ({
+                        ...f,
+                        freeChoice: choice.id,
+                        freeTenantProductId: '',
+                        freeVariantId: '',
+                      }))
+                    }
+                  />
+                  <span>
+                    <span className="text-sm font-medium text-stone-900">{choice.label}</span>
+                    <span className="block text-xs text-stone-500 mt-0.5">{choice.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {freeForm.freeChoice === 'FIXED_FREE' ? (
+              <MfgField label="Free item (SKU)" hint="This exact pack is added free every time">
                 <MfgSelect
                   value={freeForm.freeVariantId}
-                  onChange={(e) => setFreeForm((f) => ({ ...f, freeVariantId: e.target.value }))}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const v = variantOptions.find((x) => x.id === id);
+                    setFreeForm((f) => ({
+                      ...f,
+                      freeVariantId: id,
+                      freeTenantProductId: v?.productId ?? '',
+                    }));
+                  }}
                 >
-                  <option value="">Select SKU…</option>
+                  <option value="">Select free SKU…</option>
                   {variantOptions.map((v) => (
                     <option key={v.id} value={v.id}>{v.label}</option>
                   ))}
                 </MfgSelect>
               </MfgField>
             ) : null}
-            <MfgField label="Buy quantity">
-              <MfgInput
-                type="number"
-                min={1}
-                value={freeForm.buyQty}
-                onChange={(e) => setFreeForm((f) => ({ ...f, buyQty: e.target.value }))}
-              />
-            </MfgField>
-            <MfgField label="Free quantity">
+            <MfgField label="Free quantity" hint="How many free units per buy set">
               <MfgInput
                 type="number"
                 min={1}
@@ -736,6 +870,10 @@ export default function ManufacturingFinanceSettingsPage() {
                 onChange={(e) => setFreeForm((f) => ({ ...f, freeQty: e.target.value }))}
               />
             </MfgField>
+          </div>
+
+          <div className="rounded-xl border border-stone-200/90 bg-stone-50/50 p-3 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-stone-500">Step 3 — Who & when</p>
             <MfgField label="Partner kinds">
               <div className="flex flex-wrap gap-2 min-h-[38px] items-center">
                 {['DEALER', 'DISTRIBUTOR'].map((kind) => (
@@ -755,23 +893,36 @@ export default function ManufacturingFinanceSettingsPage() {
                 ))}
               </div>
             </MfgField>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <MfgField label="Valid from (optional)">
+                <MfgInput type="date" value={freeForm.validFrom} onChange={(e) => setFreeForm((f) => ({ ...f, validFrom: e.target.value }))} />
+              </MfgField>
+              <MfgField label="Valid to (optional)">
+                <MfgInput type="date" value={freeForm.validTo} onChange={(e) => setFreeForm((f) => ({ ...f, validTo: e.target.value }))} />
+              </MfgField>
+            </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <MfgField label="Valid from">
-              <MfgInput type="date" value={freeForm.validFrom} onChange={(e) => setFreeForm((f) => ({ ...f, validFrom: e.target.value }))} />
-            </MfgField>
-            <MfgField label="Valid to">
-              <MfgInput type="date" value={freeForm.validTo} onChange={(e) => setFreeForm((f) => ({ ...f, validTo: e.target.value }))} />
-            </MfgField>
-          </div>
+
+          {freeSchemePreview ? (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2.5 text-sm text-emerald-950">
+              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 mb-1">Preview</p>
+              {freeSchemePreview}
+            </div>
+          ) : null}
           <MfgBtn
             size="sm"
-            onClick={() => createFreeScheme.mutate()}
-            disabled={!freeForm.name.trim() || !freeForm.buyTenantProductId || createFreeScheme.isPending}
+            onClick={() => saveFreeScheme.mutate()}
+            disabled={
+              !freeForm.name.trim() ||
+              !freeForm.buyTenantProductId ||
+              (freeForm.freeChoice === 'FIXED_FREE' && !freeForm.freeVariantId) ||
+              saveFreeScheme.isPending
+            }
           >
-            <Plus size={14} /> Create free qty scheme
+            {editingFreeId ? <Pencil size={14} /> : <Plus size={14} />}
+            {editingFreeId ? 'Save changes' : 'Create free qty scheme'}
           </MfgBtn>
-        </div>
+        </FinanceFormPanel>
       </MfgCard>
       ) : null}
 
@@ -789,43 +940,65 @@ export default function ManufacturingFinanceSettingsPage() {
           <Tag size={18} className="text-emerald-700" aria-hidden />
           <div>
             <p className="text-sm font-semibold text-stone-900">Commercial reward schemes</p>
-            <p className="text-xs text-stone-500">Value / qty targets → ₹ ledger credit (not free stock)</p>
+            <p className="text-xs text-stone-500">Every qualifying paid bill earns ₹ reward (not once per window)</p>
           </div>
         </div>
 
-        {schemes.length > 0 ? (
-          <div className="overflow-x-auto rounded-xl border border-stone-200/80">
-            <table className="w-full min-w-[560px] text-sm border-collapse">
-              <thead className="bg-stone-50/95 text-xs font-semibold uppercase tracking-wide text-stone-500">
-                <tr>
-                  <th className="py-2.5 px-3 text-left">Scheme</th>
-                  <th className="py-2.5 px-3 text-left">Type</th>
-                  <th className="py-2.5 px-3 text-left">Summary</th>
-                  <th className="py-2.5 px-3 text-left">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {schemes.map((s) => (
-                  <tr key={s.id} className="border-t border-stone-100 hover:bg-stone-50/60">
-                    <td className="py-2.5 px-3 font-medium text-stone-800">{s.name}</td>
-                    <td className="py-2.5 px-3">
-                      <MfgStatusChip status={s.schemeType} />
-                    </td>
-                    <td className="py-2.5 px-3 text-xs text-stone-600">{schemeSummary(s, variantOptions)}</td>
-                    <td className="py-2.5 px-3">
-                      <MfgStatusChip status={s.isActive ? 'AVAILABLE' : 'CANCELLED'} />
-                    </td>
+        <FinanceTableShell
+          title="Commercial reward schemes"
+          subtitle="₹ reward per paid bill that meets target · GST unchanged"
+          count={schemes.length}
+          accent="amber"
+        >
+          {schemes.length > 0 ? (
+            <MfgResponsiveTable className="border-0 shadow-none rounded-none">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b border-stone-100 bg-amber-50/50 text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    <th className="py-3 px-4 text-left">Scheme</th>
+                    <th className="py-3 px-4 text-left">Type</th>
+                    <th className="py-3 px-4 text-left">Summary</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-sm text-stone-500">No schemes configured.</p>
-        )}
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {schemes.map((s) => (
+                    <tr
+                      key={s.id}
+                      className={cn(
+                        'hover:bg-amber-50/30 transition-colors',
+                        editingSchemeId === s.id && 'bg-amber-50/60',
+                      )}
+                    >
+                      <td className="py-3 px-4 font-medium text-stone-900">{s.name}</td>
+                      <td className="py-3 px-4">
+                        <MfgStatusChip status={s.schemeType} />
+                      </td>
+                      <td className="py-3 px-4 text-xs text-stone-600">{schemeSummary(s, variantOptions)}</td>
+                      <td className="py-3 px-4">
+                        <FinanceRowActions
+                          isActive={s.isActive}
+                          disabled={toggleRewardScheme.isPending || saveScheme.isPending}
+                          onEdit={() => loadSchemeForEdit(s)}
+                          onToggle={() => toggleRewardScheme.mutate({ id: s.id, isActive: !s.isActive })}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </MfgResponsiveTable>
+          ) : (
+            <p className="px-4 py-8 text-center text-sm text-stone-500">No reward schemes yet.</p>
+          )}
+        </FinanceTableShell>
 
-        <div className="border-t border-stone-100 pt-4 space-y-3">
-          <p className="text-xs font-semibold text-stone-700">Create scheme</p>
+        <FinanceFormPanel
+          title="reward scheme"
+          editing={Boolean(editingSchemeId)}
+          onCancel={resetSchemeForm}
+          accent="amber"
+        >
           <div className="grid gap-3 sm:grid-cols-2">
             <MfgField label="Name">
               <MfgInput
@@ -837,6 +1010,7 @@ export default function ManufacturingFinanceSettingsPage() {
             <MfgField label="Scheme type">
               <MfgSelect
                 value={schemeForm.schemeType}
+                disabled={Boolean(editingSchemeId)}
                 onChange={(e) =>
                   setSchemeForm((f) => ({
                     ...f,
@@ -880,7 +1054,7 @@ export default function ManufacturingFinanceSettingsPage() {
 
           {schemeForm.schemeType === 'VALUE_TARGET' ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <MfgField label="Target taxable value (₹)" hint="Ex-GST sales total in scheme window">
+              <MfgField label="Min bill taxable value (₹)" hint="Each paid bill at or above this ex-GST value earns the reward">
                 <MfgInput
                   type="number"
                   min={0}
@@ -901,7 +1075,7 @@ export default function ManufacturingFinanceSettingsPage() {
 
           {schemeForm.schemeType === 'QTY_TARGET' ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <MfgField label="Target qty (kg)">
+              <MfgField label="Min bill qty (kg)" hint="Each paid bill at or above this qty earns the reward">
                 <MfgInput
                   type="number"
                   min={0}
@@ -945,12 +1119,13 @@ export default function ManufacturingFinanceSettingsPage() {
           </MfgField>
           <MfgBtn
             size="sm"
-            onClick={() => createScheme.mutate()}
-            disabled={!schemeForm.name.trim() || createScheme.isPending}
+            onClick={() => saveScheme.mutate()}
+            disabled={!schemeForm.name.trim() || saveScheme.isPending}
           >
-            <Plus size={14} /> Create scheme
+            {editingSchemeId ? <Pencil size={14} /> : <Plus size={14} />}
+            {editingSchemeId ? 'Save changes' : 'Create scheme'}
           </MfgBtn>
-        </div>
+        </FinanceFormPanel>
       </MfgCard>
       ) : null}
     </div>

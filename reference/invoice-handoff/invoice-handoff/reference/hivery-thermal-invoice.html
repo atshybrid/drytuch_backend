@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thermal Invoice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F6F4EE;--card:#fff;--ink:#1D2A22;--ink2:#56645B;--mut:#8A958E;--line:#E4E0D3;--g:#1F6B43;--gs:#E4F1E8;--amb:#B26A00;--ambs:#FFF1D6;--paper:#FBFAF6;--pink:#17181A;--shadow:0 18px 40px rgba(40,45,35,.18)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101512;--card:#18201B;--ink:#EAF0EB;--ink2:#A8B5AC;--mut:#78867C;--line:#28332C;--g:#59C487;--gs:#1B3326;--amb:#E8A93A;--ambs:#33280F;--shadow:0 18px 40px rgba(0,0,0,.5)}}
+:root[data-theme=dark]{--bg:#101512;--card:#18201B;--ink:#EAF0EB;--ink2:#A8B5AC;--mut:#78867C;--line:#28332C;--g:#59C487;--gs:#1B3326;--amb:#E8A93A;--ambs:#33280F;--shadow:0 18px 40px rgba(0,0,0,.5)}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--ink);font-family:Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1000px;margin:0 auto;padding:20px 16px 56px}
+h1{font-size:22px;margin:0 0 4px;letter-spacing:-.01em}.sub{color:var(--ink2);font-size:14px;margin:0 0 16px;line-height:1.45}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg button{border:0;background:none;color:var(--ink2);font:600 13px Figtree;padding:8px 14px;border-radius:9px;cursor:pointer;min-height:36px}
+.seg button[aria-pressed=true]{background:var(--g);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink2);font:600 13px Figtree;padding:8px 12px;border-radius:999px;cursor:pointer;min-height:36px;display:inline-flex;gap:6px;align-items:center}
+.chip[aria-pressed=true]{background:var(--gs);border-color:var(--g);color:var(--g)}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--line)}.chip[aria-pressed=true] i{background:var(--g)}
+.stage{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start}
+.col{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:0}
+.lbl{font-weight:700;font-size:13px;color:var(--ink2);display:flex;gap:8px;align-items:center}.lbl b{color:var(--ink)}
+.pill{font-size:11px;font-weight:700;background:var(--gs);color:var(--g);padding:3px 8px;border-radius:999px}
+.fit{display:block;position:relative}
+.sheet{background:var(--paper);color:var(--pink);box-shadow:var(--shadow);position:relative;padding:0 0 18px;transform-origin:top center;font-family:'JetBrains Mono','DejaVu Sans Mono',monospace;font-size:20px;line-height:24px}
+.sheet::after{content:"";position:absolute;left:0;right:0;bottom:-10px;height:10px;background:linear-gradient(135deg,var(--paper) 50%,transparent 50%) 0 0/14px 10px,linear-gradient(225deg,var(--paper) 50%,transparent 50%) 0 0/14px 10px}
+.sheet::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 23px,rgba(0,0,0,.02) 23px 24px);pointer-events:none}
+.ln{white-space:pre;height:24px;overflow:hidden}.ln.b{font-weight:700}.ln.c{text-align:center}.ln.tall{height:48px;transform-origin:0 0}
+.ln.tall span{display:block;transform:scaleY(2);transform-origin:0 0;height:24px}
+.ln.rule{letter-spacing:0}
+.img{display:flex;flex-direction:column;align-items:center;padding:6px 0}
+.img canvas,.img svg{image-rendering:pixelated;display:block}
+.hri{font-size:20px;line-height:24px;letter-spacing:.06em}
+.stats{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12px;color:var(--ink2)}.stat b{color:var(--ink);font-variant-numeric:tabular-nums}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px;justify-content:center}
+.btn{border:0;font:700 14px Figtree;padding:12px 18px;border-radius:12px;cursor:pointer;min-height:44px}
+.btn.p{background:var(--g);color:#fff}.btn.s{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.hex{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:none}
+.hex.on{display:block}.hex pre{margin:8px 0 0;font:12px/1.5 'JetBrains Mono',monospace;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto;color:var(--ink2)}
+.tip{margin-top:22px;background:var(--ambs);color:var(--ink);border-radius:14px;padding:14px 16px;font-size:13.5px;line-height:1.5}.tip b{color:var(--amb)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:9}.toast.on{opacity:1;transform:translateX(-50%)}
+button:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div class="wrap">
+  <h1>Thermal Invoice</h1>
+  <p class="sub">2 inch (58 mm) and 3 inch (80 mm) bills. Preview is drawn at true dot widths from the same layout engine that produces the printer bytes, so what you see here is what prints.</p>
+  <div class="bar">
+    <div class="seg" id="paper" role="group" aria-label="Paper size"><button data-p="58" aria-pressed="true">2 inch · 58 mm</button><button data-p="80" aria-pressed="false">3 inch · 80 mm</button><button data-p="0" aria-pressed="false">Both</button></div>
+    <div class="seg" id="theme" role="group" aria-label="Theme"><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
+  </div>
+  <div class="chips" id="opts"></div>
+  <div class="stage" id="stage"></div>
+  <div class="actions"><button class="btn p" id="print">Print test bill</button><button class="btn s" id="hexbtn">Show ESC/POS bytes</button></div>
+  <div class="hex" id="hex"><b id="hexh"></b><pre id="hexp"></pre></div>
+  <div class="tip"><b>Printer notes.</b> Text is ASCII only (Rs instead of the rupee sign) because the printer's built-in code page has no rupee or Telugu glyphs. Logo and any Telugu text go as images. Logo is dithered to 1 bit per pixel once per branch, not per bill.</div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+window.INV=(function(){
+const DEFAULT_OPTIONS = { paper: 58, showLogo: true, useLegalName: true, showBatchExpiry: true, showHsn: false, showGstSummary: true, showBarcode: true, showQr: true, showSavings: true };
+
+const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Indian grouping, always 2 decimals: 1592 -> "1,592.00", 123456.5 -> "1,23,456.50". No Intl needed (Hermes safe). */
+function money(n) {
+    const neg = n < 0, [i, f] = Math.abs(r2(n)).toFixed(2).split('.');
+    const g = i.length > 3 ? i.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + i.slice(-3) : i;
+    return (neg ? '-' : '') + g + '.' + f;
+}
+function calc(d) {
+    const lines = d.items.map(it => { const gross = r2(it.mrp * it.qty), disc = r2(it.discount || 0), net = r2(gross - disc), taxable = r2(net / (1 + it.gstRate / 100)); return { it, gross, disc, net, taxable, tax: r2(net - taxable) }; });
+    const slabMap = new Map();
+    lines.forEach(l => { const s = slabMap.get(l.it.gstRate) || { rate: l.it.gstRate, taxable: 0, tax: 0 }; s.taxable = r2(s.taxable + l.taxable); s.tax = r2(s.tax + l.tax); slabMap.set(l.it.gstRate, s); });
+    const slabs = [...slabMap.values()].sort((a, b) => a.rate - b.rate).map(s => ({ ...s, cgst: r2(s.tax / 2), sgst: r2(s.tax - r2(s.tax / 2)) }));
+    const gross = r2(lines.reduce((a, l) => a + l.gross, 0)), discount = r2(lines.reduce((a, l) => a + l.disc, 0)), net = r2(gross - discount);
+    const roundOff = r2(Math.round(net) - net), total = r2(net + roundOff);
+    return { lines, slabs, gross, discount, net, roundOff, total, totalTax: r2(slabs.reduce((a, s) => a + s.tax, 0)), qty: lines.reduce((a, l) => a + l.it.qty, 0), paid: r2(d.payments.reduce((a, p) => a + p.amount, 0)) };
+}
+
+// Code 128 encoder (sets B and C). Used by the on-screen preview; the printer's own firmware prints the barcode from the same value.
+const P = ['212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213', '221312', '231212', '112232', '122132', '122231', '113222', '123122', '123221', '223211', '221132', '221231', '213212', '223112', '312131', '311222', '321122', '321221', '312212', '322112', '322211', '212123', '212321', '232121', '111323', '131123', '131321', '112313', '132113', '132311', '211313', '231113', '231311', '112133', '112331', '132131', '113123', '113321', '133121', '313121', '211331', '231131', '213113', '213311', '213131', '311123', '311321', '331121', '312113', '312311', '332111', '314111', '221411', '431111', '111224', '111422', '121124', '121421', '141122', '141221', '112214', '112412', '122114', '122411', '142112', '142211', '241211', '221114', '413111', '241112', '134111', '111242', '121142', '121241', '114212', '124112', '124211', '411212', '421112', '421211', '212141', '214121', '412121', '111143', '111341', '131141', '114113', '114311', '411113', '411311', '113141', '114131', '311141', '411131', '211412', '211214', '211232', '2331112'];
+const isNumericEven = (v) => /^\d+$/.test(v) && v.length % 2 === 0;
+/** Returns the symbol values (start, data..., checksum, stop). Numeric even-length values use set C (two digits per symbol), everything else set B. */
+function code128Symbols(value) {
+    const c = isNumericEven(value), out = [c ? 105 : 104];
+    if (c)
+        for (let i = 0; i < value.length; i += 2)
+            out.push(parseInt(value.slice(i, i + 2), 10));
+    else
+        for (const ch of value)
+            out.push(ch.charCodeAt(0) - 32);
+    let sum = out[0];
+    for (let i = 1; i < out.length; i++)
+        sum += out[i] * i;
+    out.push(sum % 103, 106);
+    return out;
+}
+/** Bar widths in modules, alternating bar/space starting with a bar. */
+const code128Bars = (value) => code128Symbols(value).flatMap(s => P[s].split('').map(Number));
+const code128Modules = (value) => code128Bars(value).reduce((a, b) => a + b, 0);
+
+
+const COLS = { 58: 32, 80: 48 };
+const DOTS = { 58: 384, 80: 576 };
+const ascii = (s) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[₹]/g, 'Rs ').replace(/[×]/g, 'x').replace(/[–—]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\x20-\x7e]/g, '?');
+const pad = (s, n) => (s.length >= n ? s.slice(0, n) : s + ' '.repeat(n - s.length));
+const lpad = (s, n) => (s.length >= n ? s.slice(-n) : ' '.repeat(n - s.length) + s);
+/** left text and right text on one line, right aligned to the last column. */
+const two = (l, r, cols) => { const gap = cols - l.length - r.length; return gap >= 1 ? l + ' '.repeat(gap) + r : l.slice(0, Math.max(0, cols - r.length - 1)) + ' ' + r; };
+function wrap(s, cols) {
+    const out = [];
+    let cur = '';
+    for (const w of ascii(s).split(/\s+/).filter(Boolean)) {
+        let word = w;
+        while (word.length > cols) {
+            if (cur) {
+                out.push(cur);
+                cur = '';
+            }
+            out.push(word.slice(0, cols));
+            word = word.slice(cols);
+        }
+        if (!cur)
+            cur = word;
+        else if (cur.length + 1 + word.length <= cols)
+            cur += ' ' + word;
+        else {
+            out.push(cur);
+            cur = word;
+        }
+    }
+    if (cur)
+        out.push(cur);
+    return out;
+}
+/** Wrap whole tokens (so "(500 g)" never splits). */
+function wrapTokens(tokens, cols) {
+    const out = [];
+    let cur = '';
+    for (const raw of tokens) {
+        const t = ascii(raw);
+        if (!cur)
+            cur = t;
+        else if (cur.length + 1 + t.length <= cols)
+            cur += ' ' + t;
+        else {
+            out.push(cur);
+            cur = t;
+        }
+    }
+    if (cur)
+        out.push(cur);
+    return out.flatMap(l => (l.length > cols ? wrap(l, cols) : [l]));
+}
+const itemTokens = (name, v) => [...name.split(/\s+/).filter(Boolean), ...(v ? ['(' + v + ')'] : [])];
+const qtyText = (q, u) => String(q) + (u && u !== 'pcs' ? u : '');
+/** Digits of the invoice number, left-padded to even length so Code128-C (half the width) can be used. */
+const barcodeOf = (d) => { if (d.barcodeValue)
+    return d.barcodeValue; const g = d.invoiceNo.replace(/\D/g, ''); return g ? (g.length % 2 ? '0' + g : g) : d.invoiceNo; };
+function buildInvoice(d, o) {
+    var _a, _b;
+    const cols = COLS[o.paper], T = calc(d), ops = [], wide = o.paper === 80;
+    const line = (text, x = {}) => ops.push({ t: 'line', text: ascii(text), ...x });
+    const rule = (ch = '-') => line(ch.repeat(cols));
+    const S = d.seller, legal = o.useLegalName && S.legalName;
+    // 1. Header: optional logo, legal name (or branch name), address, GST and FSSAI
+    const logo = (_a = S.logo) === null || _a === void 0 ? void 0 : _a[o.paper];
+    if (o.showLogo && logo)
+        ops.push({ t: 'logo', bitmap: logo });
+    wrap(legal ? S.legalName : S.branchName, cols).forEach(l => line(l, { align: 'center', bold: true, tall: true }));
+    if (legal)
+        wrap(S.branchName, cols).forEach(l => line(l, { align: 'center', bold: true }));
+    wrap(S.address, cols).forEach(l => line(l, { align: 'center' }));
+    if (S.phone)
+        line('Ph: ' + S.phone, { align: 'center' });
+    if (S.gstin)
+        line('GSTIN: ' + S.gstin, { align: 'center', bold: true });
+    if (S.fssai)
+        line('FSSAI Lic: ' + S.fssai, { align: 'center' });
+    rule('=');
+    line('TAX INVOICE', { align: 'center', bold: true });
+    rule('=');
+    // 2. Invoice number, date and time, biller, customer
+    const cust = ((_b = d.customer) === null || _b === void 0 ? void 0 : _b.name) ? d.customer.name + (d.customer.phone ? ' ' + d.customer.phone : '') : '';
+    if (wide) {
+        line('Invoice : ' + d.invoiceNo, { bold: true });
+        line(two('Biller  : ' + d.biller, 'Date: ' + d.dateTime, cols));
+        if (cust)
+            line('Customer: ' + cust);
+    }
+    else {
+        line('Inv No : ' + d.invoiceNo, { bold: true });
+        line('Date   : ' + d.dateTime);
+        line('Biller : ' + d.biller);
+        if (cust)
+            line('Cust   : ' + cust.slice(0, cols - 9));
+    }
+    rule('-');
+    // 3. Items: name + variation, qty x rate, amount, then batch / expiry / GST
+    if (wide)
+        line(pad('Item', 20) + ' ' + lpad('Qty', 4) + ' ' + lpad('Rate', 10) + ' ' + lpad('Amount', 11), { bold: true });
+    else
+        line(two('Item / Qty x Rate', 'Amt(Rs)', cols), { bold: true });
+    rule('-');
+    T.lines.forEach(({ it, gross, disc }) => {
+        const toks = itemTokens(it.name, it.variation), hasExp = it.expiry && it.expiry !== '-';
+        const meta = [o.showBatchExpiry && it.batch ? (wide ? 'Batch ' : 'B:') + it.batch : '', o.showBatchExpiry && hasExp ? (wide ? 'Exp ' : 'E:') + it.expiry : '', o.showHsn && it.hsn ? 'HSN ' + it.hsn : ''].filter(Boolean).join(wide ? '  ' : ' ');
+        if (wide) {
+            wrapTokens(toks, 20).forEach((l, i) => line(i === 0 ? pad(l, 20) + ' ' + lpad(qtyText(it.qty, it.unit), 4) + ' ' + lpad(money(it.mrp), 10) + ' ' + lpad(money(gross), 11) : l));
+            if (disc > 0)
+                line(lpad('Discount -' + money(disc), cols));
+            line(two(meta ? '  ' + meta : '', 'GST ' + it.gstRate + '%', cols));
+        }
+        else {
+            wrapTokens(toks, cols).forEach(l => line(l, { bold: true }));
+            line(two(qtyText(it.qty, it.unit) + ' x ' + money(it.mrp), money(gross), cols));
+            if (disc > 0)
+                line(two('  Discount', '-' + money(disc), cols));
+            line(two(meta, 'GST ' + it.gstRate + '%', cols));
+        }
+    });
+    rule('-');
+    // 4. Totals
+    line(two('Items: ' + T.lines.length + '  Qty: ' + T.qty, '', cols).trimEnd());
+    line(two('Sub total (MRP)', money(T.gross), cols));
+    if (T.discount > 0)
+        line(two('Discount', '-' + money(T.discount), cols));
+    if (T.roundOff !== 0)
+        line(two('Round off', (T.roundOff > 0 ? '+' : '-') + money(Math.abs(T.roundOff)), cols));
+    rule('=');
+    line(two('TOTAL', 'Rs ' + money(T.total), cols), { bold: true, tall: true });
+    rule('=');
+    d.payments.forEach(p => line(two('Paid by ' + p.mode, money(p.amount), cols)));
+    if (o.showSavings && T.discount > 0) {
+        line('');
+        line('You saved Rs ' + money(T.discount) + ' on this bill', { align: 'center', bold: true });
+    }
+    // 5. GST summary (prices are inclusive of GST)
+    if (o.showGstSummary) {
+        line('');
+        line('GST SUMMARY (incl. in price)', { align: 'center', bold: true });
+        rule('-');
+        if (wide) {
+            line(lpad('Rate', 5) + lpad('Taxable', 11) + lpad('CGST', 10) + lpad('SGST', 10) + lpad('Tax', 12), { bold: true });
+            T.slabs.forEach(s => line(lpad(s.rate + '%', 5) + lpad(money(s.taxable), 11) + lpad(money(s.cgst), 10) + lpad(money(s.sgst), 10) + lpad(money(s.tax), 12)));
+        }
+        else
+            T.slabs.forEach(s => { line(two('GST ' + s.rate + '%  Taxable', money(s.taxable), cols)); line(two(' CGST ' + money(s.cgst), 'SGST ' + money(s.sgst), cols)); });
+        line(two('Total GST', money(T.totalTax), cols), { bold: true });
+    }
+    // 6. Footer, barcode, QR
+    rule('-');
+    if (d.returnPolicy)
+        wrap(d.returnPolicy, cols).forEach(l => line(l, { align: 'center' }));
+    line('Thank you! Visit again', { align: 'center', bold: true });
+    if (o.showBarcode) {
+        ops.push({ t: 'feed', n: 1 });
+        ops.push({ t: 'barcode', value: barcodeOf(d) });
+    }
+    if (o.showQr && d.qrValue) {
+        ops.push({ t: 'feed', n: 1 });
+        ops.push({ t: 'qr', value: d.qrValue, caption: 'Scan for e-bill' });
+    }
+    ops.push({ t: 'feed', n: 4 });
+    ops.push({ t: 'cut' });
+    return ops;
+}
+
+
+
+const ESC = 0x1b, GS = 0x1d, LF = 0x0a;
+function encode(ops, paper) {
+    const b = [];
+    const push = (...x) => { for (const v of x)
+        b.push(v); };
+    push(ESC, 0x40, ESC, 0x74, 0); // init, code page PC437
+    for (const op of ops) {
+        if (op.t === 'line') {
+            push(ESC, 0x61, op.align === 'center' ? 1 : op.align === 'right' ? 2 : 0, ESC, 0x45, op.bold ? 1 : 0, GS, 0x21, op.tall ? 0x01 : 0x00);
+            for (let i = 0; i < op.text.length; i++)
+                push(op.text.charCodeAt(i) & 0x7f);
+            push(LF);
+            push(ESC, 0x45, 0, GS, 0x21, 0, ESC, 0x61, 0);
+        }
+        else if (op.t === 'feed')
+            push(ESC, 0x64, op.n);
+        else if (op.t === 'cut')
+            push(GS, 0x56, 0x42, 0x00); // feed to cut position, partial cut
+        else if (op.t === 'logo') {
+            push(ESC, 0x61, 1, ...raster(op.bitmap, paper), ESC, 0x61, 0);
+        }
+        else if (op.t === 'barcode') {
+            const width = code128Modules(op.value) * 2 <= DOTS[paper] ? 2 : 1; // module width in dots, shrink if too long for the roll
+            const data = isNumericEven(op.value) ? [0x7b, 0x43, ...code128Symbols(op.value).slice(1, -2).map(x => x)] : [0x7b, 0x42, ...[...op.value].map(c => c.charCodeAt(0))];
+            push(ESC, 0x61, 1, GS, 0x68, 70, GS, 0x77, width, GS, 0x48, 2, GS, 0x66, 0, GS, 0x6b, 73, data.length, ...data, LF, ESC, 0x61, 0); // height 70, HRI below
+        }
+        else if (op.t === 'qr') {
+            const v = [...op.value].map(c => c.charCodeAt(0) & 0xff), n = v.length + 3, size = paper === 58 ? 5 : 6;
+            push(ESC, 0x61, 1, GS, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0, GS, 0x28, 0x6b, 3, 0, 0x31, 0x43, size, GS, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31, GS, 0x28, 0x6b, n & 0xff, n >> 8, 0x31, 0x50, 0x30, ...v, GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30, LF);
+            if (op.caption) {
+                push(...[...op.caption].map(c => c.charCodeAt(0)), LF);
+            }
+            push(ESC, 0x61, 0);
+        }
+    }
+    return Uint8Array.from(b);
+}
+/** GS v 0 raster image. Image is centered by ESC a 1. Width is clamped to the paper's printable dots by the adapter. */
+function raster(l, _paper) {
+    const bw = Math.ceil(l.w / 8);
+    return [GS, 0x76, 0x30, 0, bw & 0xff, bw >> 8, l.h & 0xff, l.h >> 8, ...l.data];
+}
+/** React Native has no Buffer. Most printer libs want base64 raw data. */
+function toBase64(u) {
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let s = '';
+    for (let i = 0; i < u.length; i += 3) {
+        const a = u[i], c = u[i + 1], d = u[i + 2], n = (a << 16) | ((c || 0) << 8) | (d || 0);
+        s += A[(n >> 18) & 63] + A[(n >> 12) & 63] + (i + 1 < u.length ? A[(n >> 6) & 63] : '=') + (i + 2 < u.length ? A[n & 63] : '=');
+    }
+    return s;
+}
+
+function rasterize(rgba, w, h, threshold = 160) {
+    const g = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+        const a = rgba[i * 4 + 3] / 255;
+        g[i] = (0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2]) * a + 255 * (1 - a);
+    }
+    const bw = Math.ceil(w / 8), data = new Uint8Array(bw * h);
+    for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+            const i = y * w + x, old = g[i], nu = old < threshold ? 0 : 255, err = old - nu;
+            if (nu === 0)
+                data[y * bw + (x >> 3)] |= 0x80 >> (x & 7);
+            if (x + 1 < w)
+                g[i + 1] += (err * 7) / 16;
+            if (y + 1 < h) {
+                if (x > 0)
+                    g[i + w - 1] += (err * 3) / 16;
+                g[i + w] += (err * 5) / 16;
+                if (x + 1 < w)
+                    g[i + w + 1] += err / 16;
+            }
+        }
+    return { w, h, data };
+}
+
+const SAMPLE = {
+    invoiceNo: 'INV-20119-001031', dateTime: '28/10/2026 12:41', biller: 'Ravi Kumar',
+    customer: { name: 'Sunitha', phone: '98480 12345' },
+    seller: { legalName: 'Vedic Hivery Foods Pvt Ltd', branchName: 'Vedic Hivery - Kondapur', address: 'Plot 14, Botanical Garden Rd, Kondapur, Hyderabad, Telangana 500084', phone: '040 4012 3456', gstin: '36AABCV1234F1Z5', fssai: '13620011000123' },
+    items: [
+        { name: 'Litchi Honey', variation: '500 g', qty: 2, mrp: 450, discount: 50, gstRate: 5, hsn: '0409', batch: 'LH2609A', expiry: '09/28' },
+        { name: 'Wild Forest Honey', variation: '1 kg', qty: 1, mrp: 820, gstRate: 5, hsn: '0409', batch: 'WF2608C', expiry: '08/28' },
+        { name: 'Honey Dipper Wooden', qty: 1, mrp: 120, gstRate: 18, hsn: '4419', batch: 'HD2607', expiry: '-' },
+        { name: 'Amla Honey Candy', variation: 'Pack of 10', qty: 3, mrp: 60, gstRate: 12, hsn: '1704', batch: 'AC2610B', expiry: '04/27' },
+    ],
+    payments: [{ mode: 'UPI', amount: 1000 }, { mode: 'Cash', amount: 970 }],
+    qrValue: 'https://vedichivery.in/b/INV-20119-001031', returnPolicy: 'Goods once sold can be returned within 7 days with this bill.',
+};
+
+
+return {DEFAULT_OPTIONS,buildInvoice,calc,money,COLS,DOTS,encode,toBase64,rasterize,code128Bars,code128Modules,barcodeOf,SAMPLE,two};
+})();
+</script>
+<script>
+(function(){
+var I=window.INV, $=function(s){return document.querySelector(s)};
+var OPT=JSON.parse(JSON.stringify(I.DEFAULT_OPTIONS)); var paper=58, disc=true, many=false, cust=true;
+var ROWS=[['showLogo','Logo'],['useLegalName','Child company name'],['showBatchExpiry','Batch & expiry'],['showHsn','HSN'],['showGstSummary','GST summary'],['showBarcode','Barcode'],['showQr','QR e-bill'],['d','Discount'],['c','Customer'],['m','Many items']];
+function toast(m){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(function(){t.classList.remove('on')},2200)}
+// sample logo: honeycomb hex mark drawn on canvas, then dithered to 1 bit, exactly what the app does at upload
+function logoFor(w){var c=document.createElement('canvas');c.width=w;c.height=Math.round(w*0.34);var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.fillStyle='#000';
+ var r=c.height*0.42,cx=c.height*0.55,cy=c.height/2;function hex(cx,cy,r,f){x.beginPath();for(var i=0;i<6;i++){var a=Math.PI/3*i+Math.PI/6;x[i?'lineTo':'moveTo'](cx+r*Math.cos(a),cy+r*Math.sin(a))}x.closePath();f?x.fill():x.stroke()}
+ x.lineWidth=Math.max(2,r*0.14);hex(cx,cy,r,true);x.fillStyle='#fff';hex(cx,cy,r*0.55,true);x.fillStyle='#000';hex(cx,cy,r*0.22,true);
+ x.font='800 '+Math.round(c.height*0.5)+'px Figtree, sans-serif';x.textBaseline='middle';x.fillText('Vedic',cx+r*1.25,cy-c.height*0.14);x.font='600 '+Math.round(c.height*0.34)+'px Figtree, sans-serif';x.fillText('HIVERY',cx+r*1.27,cy+c.height*0.27);
+ var d=x.getImageData(0,0,c.width,c.height);return I.rasterize(d.data,c.width,c.height)}
+var LOGO={};
+function data(){var d=JSON.parse(JSON.stringify(I.SAMPLE));d.seller.logo={58:LOGO[58],80:LOGO[80]};
+ if(!disc)d.items.forEach(function(i){i.discount=0});
+ if(!cust)delete d.customer;
+ if(many){var base=d.items.slice();[['Neem Honey','250 g',210,5],['Tulsi Honey','500 g',380,5],['Honey Gift Box',null,899,12],['Beeswax Balm','30 g',150,18]].forEach(function(r,k){base.push({name:r[0],variation:r[1]||undefined,qty:1+(k%2),mrp:r[2],gstRate:r[3],hsn:'0409',batch:'B26'+(10+k)+'X',expiry:'0'+(k+1)+'/28'})});d.items=base}
+ var t=I.calc(d).total;d.payments=[{mode:'UPI',amount:Math.round(t/2)},{mode:'Cash',amount:+(t-Math.round(t/2)).toFixed(2)}];return d}
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+function bitmapCanvas(b){var c=document.createElement('canvas');c.width=b.w;c.height=b.h;var x=c.getContext('2d'),im=x.createImageData(b.w,b.h),bw=Math.ceil(b.w/8);
+ for(var y=0;y<b.h;y++)for(var xx=0;xx<b.w;xx++){var on=b.data[y*bw+(xx>>3)]&(0x80>>(xx&7)),k=(y*b.w+xx)*4,v=on?23:251;im.data[k]=v;im.data[k+1]=on?24:250;im.data[k+2]=on?26:246;im.data[k+3]=255}
+ x.putImageData(im,0,0);return c}
+function barcodeSvg(v,p){var bars=I.code128Bars(v),mod=I.code128Modules(v)*2<=I.DOTS[p]?2:1,W=I.code128Modules(v)*mod,x=0,s='<svg width="'+W+'" height="70" viewBox="0 0 '+W+' 70" role="img" aria-label="Barcode '+v+'">';
+ bars.forEach(function(w,i){if(i%2===0)s+='<rect x="'+x+'" y="0" width="'+w*mod+'" height="70" fill="#17181A"/>';x+=w*mod});return s+'</svg>'}
+function qrSvg(v,size){if(!window.qrcode)return '<div class="ln c">[QR]</div>';var q=qrcode(0,'M');q.addData(v);q.make();var n=q.getModuleCount(),m=size,s='<svg width="'+n*m+'" height="'+n*m+'" role="img" aria-label="QR code">';
+ for(var r=0;r<n;r++)for(var c=0;c<n;c++)if(q.isDark(r,c))s+='<rect x="'+c*m+'" y="'+r*m+'" width="'+m+'" height="'+m+'" fill="#17181A"/>';return s+'</svg>'}
+function render(p,d){var cols=I.COLS[p],W=I.DOTS[p],ops=I.buildInvoice(d,Object.assign({},OPT,{paper:p})),h='',mm=0;
+ ops.forEach(function(o){
+  if(o.t==='line'){var cls='ln'+(o.bold?' b':'')+(o.tall?' tall':'')+(/^[=-]+$/.test(o.text)?' rule':'');var pad=o.text;
+   if(o.align==='center'){var g=Math.floor((cols-pad.length)/2);pad=' '.repeat(Math.max(0,g))+pad}else if(o.align==='right')pad=' '.repeat(Math.max(0,cols-pad.length))+pad;
+   h+='<div class="'+cls+'"><span>'+esc(pad)+'</span></div>';mm+=o.tall?48:24}
+  else if(o.t==='feed'){h+='<div style="height:'+o.n*24/ (o.n>2?1:1) +'px"></div>';mm+=o.n*24}
+  else if(o.t==='logo'){h+='<div class="img" id="lg'+p+'"></div>';mm+=o.bitmap.h+12}
+  else if(o.t==='barcode'){h+='<div class="img">'+barcodeSvg(o.value,p)+'<div class="hri">'+esc(o.value)+'</div></div>';mm+=70+24+12}
+  else if(o.t==='qr'){var sz=p===58?5:6;h+='<div class="img">'+qrSvg(o.value,sz)+'<div class="ln c" style="width:'+W+'px;text-align:center"><span>'+esc(o.caption||'')+'</span></div></div>';mm+=sz*33+24+12}
+  else if(o.t==='cut'){}
+ });
+ return {html:h,W:W,cols:cols,ops:ops,len:Math.round((mm+40)/8)}}
+function draw(){
+ var stage=$('#stage');stage.innerHTML='';var d=data(),sizes=paper?[paper]:[58,80],avail=Math.min(window.innerWidth-32,980);
+ sizes.forEach(function(p){var r=render(p,d),col=document.createElement('div');col.className='col';
+  var share=sizes.length>1?Math.min(r.W,(avail-28)/ (sizes.length) * (p===58?0.78:1.18)):Math.min(r.W,avail);var k=Math.min(1,share/r.W);
+  col.innerHTML='<div class="lbl"><b>'+(p===58?'2 inch':'3 inch')+'</b> '+p+' mm <span class="pill">'+r.cols+' chars · '+r.W+' dots</span></div><div class="fit"></div><div class="stats"><span class="stat">Length <b>~'+r.len+' mm</b></span><span class="stat">Bytes <b>'+I.encode(r.ops,p).length+'</b></span></div>';
+  var fit=col.querySelector('.fit'),sheet=document.createElement('div');sheet.className='sheet';sheet.style.width=r.W+'px';sheet.style.transform='scale('+k+')';sheet.style.position='absolute';sheet.style.left='0';sheet.style.top='0';sheet.innerHTML=r.html;fit.style.width=(r.W*k)+'px';fit.appendChild(sheet);
+  stage.appendChild(col);
+  sheet.style.transformOrigin='top left';
+  var lg=sheet.querySelector('#lg'+p);if(lg){var b=d.seller.logo[p];if(b)lg.appendChild(bitmapCanvas(b))}
+  fit.style.height=(sheet.offsetHeight*k+24)+'px';
+  sheet.querySelectorAll('.ln.tall').forEach(function(e){});
+ });
+ var P=paper||58,ops=I.buildInvoice(d,Object.assign({},OPT,{paper:P})),u=I.encode(ops,P);$('#hexh').textContent=P+' mm · '+u.length+' bytes · base64 length '+I.toBase64(u).length;
+ $('#hexp').textContent=Array.prototype.slice.call(u.slice(0,320)).map(function(x){return ('0'+x.toString(16)).slice(-2)}).join(' ')+(u.length>320?' …':'')}
+function chips(){var el=$('#opts');el.innerHTML='';ROWS.forEach(function(r){var k=r[0],on=k==='d'?disc:k==='c'?cust:k==='m'?many:OPT[k];var b=document.createElement('button');b.className='chip';b.setAttribute('aria-pressed',on);b.innerHTML='<i></i>'+r[1];
+ b.onclick=function(){if(k==='d')disc=!disc;else if(k==='c')cust=!cust;else if(k==='m')many=!many;else OPT[k]=!OPT[k];chips();draw()};el.appendChild(b)})}
+$('#paper').onclick=function(e){var b=e.target.closest('button');if(!b)return;paper=+b.dataset.p;this.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});draw()};
+$('#theme').onclick=function(e){var b=e.target.closest('button');if(!b)return;document.documentElement.dataset.theme=b.dataset.t};
+$('#print').onclick=function(){var P=paper||58;toast('Test bill sent to '+P+' mm printer (demo)')};
+$('#hexbtn').onclick=function(){$('#hex').classList.toggle('on')};
+var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(draw,120)});
+function start(){LOGO[58]=logoFor(240);LOGO[80]=logoFor(360);chips();draw()}
+(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(start);
+})();
+</script></body></html>

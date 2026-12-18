@@ -1,4 +1,4 @@
-.PHONY: up down logs reset status health install db-setup db-setup-local dev doctor test-api mobile-dev require_docker
+.PHONY: up down logs reset status health install db-setup db-setup-local db-backup dev doctor test-api mobile-dev require_docker mfg-migrate-check mfg-migrate-apply mfg-dev-ready db-industry-status db-use-mfg db-use-cafe db-create-mfg db-create-cafe
 
 # Load monorepo root .env for Prisma / API (schema lives in packages/database)
 ifneq (,$(wildcard ./.env))
@@ -51,6 +51,10 @@ status: require_docker
 install:
 	pnpm install
 
+# Backup current DATABASE_URL database (run before deploy / risky migrations)
+db-backup:
+	@bash scripts/db-backup.sh
+
 # Prisma generate + push schema + seed (requires .env + running Postgres)
 db-setup:
 	@test -f .env || (echo "Missing .env — run: cp .env.example .env" && exit 1)
@@ -69,6 +73,92 @@ db-setup-local:
 	@echo ""
 	@echo "Local DB ready. Update .env:"
 	@echo "  DATABASE_URL=postgresql://$$(whoami)@localhost:5432/gumasta"
+
+# Manufacturing production migrations (safe check / apply)
+mfg-migrate-check:
+	bash scripts/mfg-prod-migrate.sh --check
+
+mfg-migrate-apply:
+	bash scripts/mfg-prod-migrate.sh --apply
+
+# Safe manufacturing + branch web deploy to production (rsync + migrate + rebuild api/web)
+mfg-deploy-remote:
+	bash scripts/mfg-prod-deploy-remote.sh
+
+# Wipe ALL local seed data — keep only owner 9876543210 (empty manufacturing tenant)
+mfg-packaging-uoms:
+	@test -f .env || (echo "Missing .env" && exit 1)
+	psql "$$DATABASE_URL" -f infrastructure/local/mfg-packaging-uoms.sql
+
+mfg-wipe-owner-only:
+	@test -f .env || (echo "Missing .env" && exit 1)
+	psql "$$DATABASE_URL" -f infrastructure/local/local-wipe-keep-owner-only.sql
+
+# Cafe mobile demo (9100100007 / 2468) — safe after mfg-wipe-owner-only
+cafe-demo-seed:
+	pnpm --filter @gumasta/database db:seed-cafe-demo
+
+# Android dev: forward phone localhost:3000/8081 → Mac (after adb connect)
+mobile-adb-reverse:
+	adb reverse tcp:3000 tcp:3000
+	adb reverse tcp:8081 tcp:8081
+	adb reverse --list
+
+# Kill stray Expo/Metro on 8081/8082 (fixes "port already in use" / pid 84139)
+mobile-metro-kill:
+	@for port in 8081 8082; do \
+	  pid=$$(lsof -tiTCP:$$port -sTCP:LISTEN 2>/dev/null); \
+	  if [ -n "$$pid" ]; then echo "Killing port $$port (pid $$pid)"; kill $$pid 2>/dev/null || true; fi; \
+	done
+
+# One Metro on 8081 — dev client (Bluetooth / native modules). Keep this terminal open.
+mobile-start: mobile-metro-kill
+	pnpm --filter @gumasta/mobile start:clear
+
+# Clear manufacturing transactional data (keeps role logins) + seed 3-unit staging org
+mfg-staging-reset:
+	@test -f .env || (echo "Missing .env" && exit 1)
+	psql "$$DATABASE_URL" -f infrastructure/local/mfg-staging-reset.sql
+
+mfg-staging-seed:
+	pnpm --filter @gumasta/database db:seed-mfg-staging
+
+mfg-staging: mfg-staging-reset mfg-staging-seed
+	@echo ""
+	@echo "Staging ready → http://localhost:3100/manufacturing/login"
+
+# Industry-isolated local Postgres DBs (gumasta_mfg / gumasta_cafe) — switch DATABASE_URL in .env
+db-industry-status:
+	bash scripts/local-industry-db.sh status
+
+db-use-mfg:
+	bash scripts/local-industry-db.sh switch mfg
+
+db-use-cafe:
+	bash scripts/local-industry-db.sh switch cafe
+
+db-create-mfg:
+	bash scripts/local-industry-db.sh create mfg
+
+db-create-cafe:
+	bash scripts/local-industry-db.sh create cafe
+
+# One-shot local manufacturing test DB: migrations + UOMs + clean org + demo logins
+mfg-dev-ready: mfg-migrate-apply
+	@test -f .env || (echo "Missing .env" && exit 1)
+	psql "$$DATABASE_URL" -f infrastructure/local/mfg-packaging-uoms.sql
+	@if ! psql "$$DATABASE_URL" -t -A -c "SELECT 1 FROM manufacture.settings LIMIT 1" 2>/dev/null | grep -q 1; then \
+		echo "No manufacturing tenant — running bootstrap..."; \
+		pnpm --filter @gumasta/database db:seed-mfg-local-bootstrap; \
+	fi
+	@$(MAKE) mfg-staging
+	@echo ""
+	@echo "Local DB: $$DATABASE_URL"
+	@echo "Owner: 9876543210 / 3210 — logout & login after this command"
+
+# Production: deploy code + clear old mfg data + apply staging seed (cofoods.amoghnya.in)
+mfg-prod-staging:
+	bash scripts/mfg-prod-staging-remote.sh
 
 # Start NestJS API in dev mode
 dev:
@@ -105,9 +195,16 @@ test-api:
 	@chmod +x scripts/api-smoke-test.sh
 	@./scripts/api-smoke-test.sh
 
-# Start Expo mobile app (platform module)
-mobile-dev:
-	pnpm --filter @gumasta/mobile start
+# Phone: adb reverse + Metro dev client (8081). Keep terminal open; open Gumasta app on device.
+mobile-dev: mobile-adb-reverse mobile-start
+
+# Production APK (set EXPO_PUBLIC_API_HOST in apps/mobile/eas.json or .env.production.local)
+mobile-apk:
+	cd apps/mobile && pnpm exec eas build --platform android --profile production --local
+
+# Refresh native Android icon/splash after changing apps/mobile/assets/app-icon.png
+mobile-android-prebuild:
+	cd apps/mobile && pnpm exec expo prebuild --platform android --clean
 
 # Full first-time setup
 setup: install up

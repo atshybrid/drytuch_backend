@@ -15,6 +15,7 @@ export type CreatePurchaseInvoiceData = {
   subtotal: number;
   taxAmount: number;
   grandTotal: number;
+  notes?: string | null;
   createdBy?: string;
   lines: Array<{
     tenantProductVariantId?: string | null;
@@ -53,6 +54,7 @@ export class PurchaseRepository {
         subtotal: data.subtotal,
         taxAmount: data.taxAmount,
         grandTotal: data.grandTotal,
+        notes: data.notes ?? null,
         createdBy: data.createdBy,
         lines: {
           create: data.lines.map((line) => ({

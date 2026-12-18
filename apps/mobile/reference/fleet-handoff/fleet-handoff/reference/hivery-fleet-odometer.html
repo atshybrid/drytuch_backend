@@ -1,0 +1,133 @@
+<title>Fleet and Odometer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<style>
+/* Fleet & odometer. Two tabs: Today (enter readings per vehicle) and Report (month total, daily bars, vehicle-wise, day-wise). Distance = end km - start km per vehicle per day. */
+:root{--bg:#F1F5F0;--surf:#fff;--ink:#11261A;--mut:#6B7F70;--line:#E1E8DE;--g:#2E5E3E;--gd:#1B4128;--gs:#E4EFE6;--onG:#fff;--amber:#B7791F;--ambs:#FDF1D3;--red:#C23B2E;--track:#E6EDE4;--c2:#B9793A;--c3:#5B7C99;--shade:rgba(17,38,26,.16);--bezel:#0B1410}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0E1813;--surf:#16251D;--ink:#EAF0E8;--mut:#9BB0A1;--line:#263A2F;--g:#5BBE87;--gd:#143222;--gs:#173226;--onG:#07130C;--amber:#E0A94A;--ambs:#3A2E12;--red:#EF7B6E;--track:#22352A;--c2:#D9A15F;--c3:#8BAECB;--shade:rgba(0,0,0,.5);--bezel:#050A07;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0E1813;--surf:#16251D;--ink:#EAF0E8;--mut:#9BB0A1;--line:#263A2F;--g:#5BBE87;--gd:#143222;--gs:#173226;--onG:#07130C;--amber:#E0A94A;--ambs:#3A2E12;--red:#EF7B6E;--track:#22352A;--c2:#D9A15F;--c3:#8BAECB;--shade:rgba(0,0,0,.5);--bezel:#050A07;color-scheme:dark}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font-family:'Figtree',system-ui,sans-serif;font-size:14px;padding-block:18px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;align-items:center;gap:10px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.demo{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}.demo button{height:32px;padding:0 12px;border-radius:99px;background:var(--surf);border:1px solid var(--line);font-weight:700;font-size:12px;color:var(--mut)}.demo button.on{background:var(--g);border-color:var(--g);color:var(--onG)}
+.cap{font-size:12px;color:var(--mut);text-align:center}
+.ph{width:100%;max-width:390px;height:790px;max-height:calc(100vh - 110px);min-height:600px;border-radius:42px;border:9px solid var(--bezel);background:var(--bg);position:relative;overflow:hidden;box-shadow:0 24px 60px var(--shade)}
+@media(max-width:430px){.ph{border-width:0;border-radius:0;max-height:none;height:calc(100vh - 100px)}}
+.sb{position:absolute;top:0;left:0;right:0;height:32px;padding:10px 24px 0;display:flex;justify-content:space-between;font-size:12px;font-weight:700;background:var(--bg);z-index:3}
+.pg{position:absolute;top:32px;left:0;right:0;bottom:0;display:flex;flex-direction:column}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.top{display:flex;align-items:center;gap:12px;padding:6px 16px 10px}.bk{width:42px;height:42px;border-radius:14px;background:var(--surf);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.top h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.1}.top p{margin:1px 0 0;color:var(--mut);display:flex;gap:5px;align-items:center;font-size:12.5px}.top .m{flex:1;min-width:0}
+.ic2{width:42px;height:42px;border-radius:14px;background:var(--surf);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.dt{display:flex;align-items:center;background:var(--surf);border:1px solid var(--line);border-radius:18px;margin:0 16px 10px;padding:6px}.dt button.a{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--mut)}.dt button.a:disabled{opacity:.3}.dt .c{flex:1;text-align:center}.dt b{display:block;font-size:15.5px}.dt small{color:var(--mut)}
+.seg{display:flex;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:3px;margin:0 16px 10px}.seg button{flex:1;height:38px;border-radius:11px;font-weight:700;color:var(--mut)}.seg button.on{background:var(--gs);color:var(--g)}
+.bd{flex:1;overflow-y:auto;padding:2px 16px 28px;scrollbar-width:none}.bd::-webkit-scrollbar{display:none}
+.lab{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);margin:14px 2px 8px;display:flex;justify-content:space-between;align-items:center}.lab button{text-transform:none;letter-spacing:0;color:var(--g);font-size:13px}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:12px}
+.hero{background:linear-gradient(160deg,var(--gd),#2A5A3A);color:#fff;border:0}
+.hero .l{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.7)}.hero .big{font-size:38px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1;margin:4px 0 2px}.hero .big small{font-size:16px;font-weight:700;opacity:.8}
+.hero .row{display:flex;gap:0;margin-top:14px;border-top:1px solid rgba(255,255,255,.18);padding-top:12px}.hero .row div{flex:1}.hero .row small{display:block;font-size:11.5px;color:rgba(255,255,255,.7);font-weight:700}.hero .row b{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.pend{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:99px;background:var(--ambs);color:var(--amber);font-weight:800;font-size:12.5px;margin-top:10px}
+.vh{display:flex;align-items:flex-start;gap:10px}.vh .m{flex:1;min-width:0}.vh h3{margin:0;font-size:18px;font-weight:800;letter-spacing:.02em}.vh p{margin:2px 0 0;color:var(--mut);font-size:12.5px}
+.tag{height:24px;padding:0 9px;border-radius:99px;background:var(--gs);color:var(--g);font-size:12px;font-weight:800;display:inline-flex;align-items:center}.tag.w{background:var(--ambs);color:var(--amber)}
+.svc{margin:12px 0}.svc .t{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mut);margin-bottom:5px;font-variant-numeric:tabular-nums}.svc .t b{color:var(--ink)}.svc .bar{height:8px;border-radius:5px;background:var(--track);overflow:hidden}.svc .bar i{display:block;height:100%;background:var(--g);border-radius:0 5px 5px 0}.svc.w .bar i{background:var(--amber)}
+.rd{display:flex;align-items:stretch;background:var(--gs);border:1px solid color-mix(in srgb,var(--g) 40%,transparent);border-radius:18px;margin-bottom:12px;overflow:hidden}
+.rd .c{flex:1;padding:10px 14px}.rd small{display:block;font-size:11.5px;font-weight:800;letter-spacing:.08em;color:var(--mut)}.rd b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}.rd b.n{color:var(--mut)}
+.rd .ar{display:grid;place-items:center;color:var(--g);width:26px}.rd .km{background:var(--g);color:var(--onG);padding:10px 14px;display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:76px}.rd .km small{color:rgba(255,255,255,.75)}.rd .km b{font-size:20px}
+.acts{display:flex;gap:10px}.btn{flex:1;height:50px;border-radius:16px;background:var(--g);color:var(--onG);font-weight:800;font-size:15.5px;display:flex;align-items:center;justify-content:center;gap:8px}.btn:active{transform:scale(.98)}.btn.o{background:var(--surf);border:1px solid var(--line);color:var(--g);flex:.8}.btn.q{background:var(--gs);color:var(--g)}.btn[disabled]{background:var(--track);color:var(--mut);pointer-events:none}
+.done{display:flex;align-items:center;gap:6px;color:var(--g);font-weight:800;font-size:13px;margin-bottom:10px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;margin:0 -16px;padding-inline:16px}.chips::-webkit-scrollbar{display:none}.chip{flex:none;height:36px;padding:0 14px;border-radius:99px;background:var(--surf);border:1px solid var(--line);font-weight:700;font-size:13px;color:var(--mut)}.chip.on{background:var(--g);border-color:var(--g);color:var(--onG)}
+.ch{display:flex;align-items:flex-end;gap:3px;height:120px;border-bottom:1px solid var(--line);margin-top:8px}.ch button{flex:1;height:100%;display:flex;align-items:flex-end}.ch button i{display:block;width:100%;border-radius:4px 4px 0 0;background:var(--g);opacity:.5;min-height:3px;transition:height .5s}.ch button.sel i{opacity:1;box-shadow:0 0 0 3px var(--gs)}.ch button.fu i{background:var(--track);opacity:1;height:3px!important}.ch button.ms i{background:var(--amber);opacity:.7}
+.cl{display:flex;gap:3px;margin-top:6px}.cl span{flex:1;text-align:center;font-size:10px;color:var(--mut);font-variant-numeric:tabular-nums;font-weight:600;min-width:0;overflow:visible}
+.cc{margin-top:10px;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}.cc b{color:var(--ink)}
+.vr{padding:14px 0;border-top:1px solid var(--line)}.vr:first-child{border-top:0;padding-top:4px}.vr .h{display:flex;align-items:baseline;gap:10px}.vr .h b{font-size:16px;font-weight:800}.vr .h span{flex:1;color:var(--mut);font-size:12.5px}.vr .h em{font-style:normal;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.vr .sh{height:8px;border-radius:5px;background:var(--track);margin:8px 0 6px;overflow:hidden}.vr .sh i{display:block;height:100%;border-radius:0 5px 5px 0}.vr .s{color:var(--mut);font-size:12.5px;font-variant-numeric:tabular-nums;display:flex;justify-content:space-between}
+.dr{border-top:1px solid var(--line);padding:11px 0;font-variant-numeric:tabular-nums}.dr:first-of-type{border-top:0}
+.dr .h{display:flex;justify-content:space-between;align-items:center;font-weight:800}.dr .h span{display:flex;align-items:center;gap:8px}.dr .h em{font-style:normal;color:var(--g)}.tg{height:20px;padding:0 7px;border-radius:99px;background:var(--gs);color:var(--g);font-size:11px;font-weight:800;display:inline-flex;align-items:center}
+.dr .v{display:flex;gap:8px;align-items:center;margin-top:6px;color:var(--mut);font-size:13px}.dr .v b{color:var(--ink);min-width:86px;font-weight:700}.dr .v span{flex:1}.dr .v em{font-style:normal;color:var(--ink);font-weight:800}.dr .v em.w{color:var(--amber)}
+.more{width:100%;height:44px;border-radius:14px;background:var(--gs);color:var(--g);font-weight:800;margin-top:6px}
+.scrim{position:absolute;inset:0;background:rgba(8,18,12,.5);z-index:8;opacity:0;pointer-events:none;transition:.25s}.scrim.on{opacity:1;pointer-events:auto}
+.sh2{position:absolute;left:0;right:0;bottom:0;max-height:92%;background:var(--bg);border-radius:28px 28px 0 0;z-index:9;transform:translateY(105%);transition:transform .34s cubic-bezier(.2,.9,.3,1);display:flex;flex-direction:column}.sh2.on{transform:none}
+.sh2:before{content:"";width:40px;height:4px;border-radius:9px;background:var(--line);margin:8px auto 0}.shh{padding:8px 20px 2px}.shh h2{margin:0;font-size:21px;font-weight:800}.shh p{margin:2px 0 0;color:var(--mut)}.shb{overflow-y:auto;padding:12px 20px;scrollbar-width:none}.shf{padding:12px 20px calc(18px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
+.cam{height:150px;border-radius:20px;background:#0B1410;color:#fff;position:relative;display:grid;place-items:center;overflow:hidden;margin-bottom:12px}.cam .odo{font:800 34px/1 'Figtree',sans-serif;letter-spacing:.14em;font-variant-numeric:tabular-nums;color:#CFE9D7;background:#142219;padding:10px 16px;border-radius:10px;border:1px solid #2B4435}
+.cam small{position:absolute;bottom:10px;left:0;right:0;text-align:center;color:rgba(255,255,255,.65);font-weight:600}.cam .scan{position:absolute;left:10%;right:10%;height:2px;background:#7FE0A6;box-shadow:0 0 14px #7FE0A6;animation:sc 1.2s ease-in-out infinite alternate}@keyframes sc{from{top:26%}to{top:66%}}
+.cam.ph0 .odo{opacity:.2}
+.dc{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.dc button{height:44px;padding:0 16px;border-radius:14px;background:var(--surf);border:1px solid var(--line);font-weight:800;font-size:16px;font-variant-numeric:tabular-nums}.dc button.on{background:var(--gs);border-color:var(--g);color:var(--g)}
+.in{display:flex;align-items:center;gap:8px;background:var(--surf);border:1px solid var(--line);border-radius:16px;padding:0 14px;height:54px}.in:focus-within{border-color:var(--g)}.in input{flex:1;min-width:0;border:0;background:none;outline:0;font:800 20px 'Figtree',sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}.in span{color:var(--mut);font-weight:700}
+.msg{margin-top:10px;padding:10px 12px;border-radius:12px;font-weight:700;font-size:13px}.msg.ok{background:var(--gs);color:var(--g)}.msg.bad{background:var(--ambs);color:var(--amber)}
+.toast{position:absolute;left:16px;right:16px;top:40px;z-index:12;background:var(--ink);color:var(--surf);border-radius:16px;padding:12px 14px;font-weight:700;display:flex;gap:10px;align-items:center;transform:translateY(-90px);opacity:0;transition:.3s}.toast.on{transform:none;opacity:1}
+.rise{animation:rise .3s ease both}@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<div class="demo" id="demo"><button data-s="today" class="on">Today entry</button><button data-s="report">Month report</button></div>
+<div class="cap">Fleet and odometer. Enter readings on Today, see km per vehicle and per day on Report.</div>
+<div class="ph"><div class="sb"><span>15:06</span><span>79%</span></div><div class="pg" id="pg"></div><div class="scrim" id="scrim"></div><div class="sh2" id="sh"></div><div class="toast" id="toast"></div></div>
+<script>
+const $=s=>document.querySelector(s);
+const I=(d,x='')=>`<svg class="i" ${x} viewBox="0 0 24 24">${d}</svg>`;
+const P={back:'<path d="M15 6l-6 6 6 6"/>',next:'<path d="M9 6l6 6-6 6"/>',store:'<path d="M3 9l2-5h14l2 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/>',cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',wrench:'<path d="M14.5 6.5a4 4 0 005 5L20 12l-8 8a2.5 2.5 0 01-3.5-3.5l8-8z"/>',chk:'<path d="M5 12l5 5 9-10"/>',share:'<path d="M12 4v11M8 8l4-4 4 4"/><path d="M5 14v5h14v-5"/>',arrow:'<path d="M4 12h16M14 6l6 6-6 6"/>',warn:'<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>'};
+const NOW_D=27,MONTH='October 2026',DIM=31;
+const V=[{id:'AP34J3112',t:'Car',base:41200,left:1240,every:10000,col:'--g'},{id:'TS09UB4521',t:'Pickup van',base:88600,left:640,every:5000,col:'--c2'},{id:'AP28TB7719',t:'Bike',base:15400,left:3800,every:5000,col:'--c3'}];
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const D={};V.forEach((v,vi)=>{D[v.id]={};let o=v.base;for(let d=1;d<NOW_D;d++){const dow=new Date(2026,9,d).getDay();if((vi==2&&dow==0)||(vi==1&&dow==0)||(vi==0&&d==11)||(vi==1&&d==19)||rnd()<.07)continue;const km=Math.round([34,62,22][vi]*(.5+rnd()*1.1));D[v.id][d]={s:o,e:(vi==1&&d==22)?null:o+km};if(D[v.id][d].e)o+=km;else o+=0}v.odo=o});
+// the van forgot the end reading on 22 Oct: missing end shows amber
+const S={tab:'today',day:NOW_D,f:'all',sel:NOW_D-1,all:false,rd:null};
+const fmt=n=>n.toLocaleString('en-IN');
+const km=r=>r&&r.e!=null?r.e-r.s:0;
+const get=(vid,d)=>D[vid][d];
+const dayTotal=(d,vid)=>V.filter(v=>vid=='all'||v.id==vid).reduce((a,v)=>a+km(get(v.id,d)),0);
+const monthTotal=vid=>{let t=0;for(let d=1;d<=NOW_D;d++)t+=dayTotal(d,vid);return t};
+const daysRun=vid=>{let c=0;for(let d=1;d<=NOW_D;d++)if(dayTotal(d,vid)>0)c++;return c};
+const dlabel=d=>new Date(2026,9,d).toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'});
+function render(){const dl=new Date(2026,9,S.day).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+$('#pg').innerHTML=`<div class="top"><button class="bk" aria-label="Back">${I(P.back)}</button><span class="m"><h1>Fleet &amp; odometer</h1><p>${I(P.store,'style="width:14px;height:14px"')}20201 · ${V.length} vehicles</p></span><button class="ic2" data-share aria-label="Share report">${I(P.share)}</button></div>
+${S.tab=='today'?`<div class="dt"><button class="a" data-dd="-1" aria-label="Previous day">${I(P.back)}</button><span class="c"><b>${dl}</b><small>${S.day==NOW_D?'Today':'Past entry'}</small></span><button class="a" data-dd="1" aria-label="Next day" ${S.day>=NOW_D?'disabled':''}>${I(P.next)}</button></div>`:''}
+<div class="seg"><button data-tab="today" class="${S.tab=='today'?'on':''}">Today entry</button><button data-tab="report" class="${S.tab=='report'?'on':''}">Report</button></div>
+<div class="bd" id="bd">${S.tab=='today'?today():report()}</div>`}
+function today(){const tk=V.reduce((a,v)=>a+km(get(v.id,S.day)),0),done=V.filter(v=>get(v.id,S.day)?.e!=null).length,pend=V.filter(v=>get(v.id,S.day)&&get(v.id,S.day).e==null).length;
+return `<div class="card hero rise"><div class="l">${S.day==NOW_D?'Today':dlabel(S.day)}</div><div class="big">${fmt(tk)} <small>km</small></div><div style="opacity:.8;font-size:13px">${done} of ${V.length} vehicles completed</div>${pend?`<div class="pend">${I(P.warn,'style="width:14px;height:14px"')}${pend} end reading pending</div>`:''}</div>
+${V.map(v=>{const r=get(v.id,S.day),w=v.left<1000,p=Math.max(2,v.left/v.every*100);
+const acts=S.day!=NOW_D?'':!r?`<div class="acts"><button class="btn" data-rd="${v.id}:s">${I(P.cam)}Start reading</button><button class="btn o" data-mt>${I(P.wrench,'style="width:18px;height:18px"')}Maintenance</button></div>`:r.e==null?`<div class="acts"><button class="btn" data-rd="${v.id}:e">${I(P.cam)}End reading</button><button class="btn o" data-mt>${I(P.wrench,'style="width:18px;height:18px"')}Maintenance</button></div>`:`<div class="done">${I(P.chk,'style="width:16px;height:16px"')}Day completed</div><div class="acts"><button class="btn q" data-rd="${v.id}:e">Edit end reading</button><button class="btn o" data-mt>${I(P.wrench,'style="width:18px;height:18px"')}Maintenance</button></div>`;
+return `<div class="card rise"><div class="vh"><span class="m"><h3>${v.id}</h3><p>${v.t} · Last approved ${fmt(v.odo)} km</p></span>${w?'<span class="tag w">Service soon</span>':''}</div>
+<div class="svc ${w?'w':''}"><div class="t"><span>Service</span><span><b>${fmt(v.left)} km</b> remaining</span></div><div class="bar"><i style="width:${p}%"></i></div></div>
+<div class="rd"><div class="c"><small>START KM</small><b class="${r?'':'n'}">${r?fmt(r.s):'—'}</b></div><div class="ar">${I(P.arrow,'style="width:18px;height:18px"')}</div><div class="c"><small>END KM</small><b class="${r&&r.e!=null?'':'n'}">${r&&r.e!=null?fmt(r.e):'—'}</b></div>${r&&r.e!=null?`<div class="km"><small>DRIVEN</small><b>${fmt(km(r))} km</b></div>`:''}</div>${acts}</div>`}).join('')}`}
+function report(){const vs=S.f=='all'?V:V.filter(v=>v.id==S.f),mt=monthTotal(S.f),run=daysRun(S.f),td=dayTotal(NOW_D,S.f),mx=Math.max(1,...Array.from({length:NOW_D},(_,i)=>dayTotal(i+1,S.f))),sel=S.sel;
+const nrun=V.filter(v=>S.f=='all'||v.id==S.f).filter(v=>get(v.id,sel)&&get(v.id,sel).e!=null).length;
+const maxv=Math.max(...V.map(v=>monthTotal(v.id)));
+const days=[];for(let d=NOW_D;d>=1;d--){if(vs.some(v=>get(v.id,d)))days.push(d)}
+const show=S.all?days:days.slice(0,6);
+return `<div class="chips">${[['all','All vehicles'],...V.map(v=>[v.id,v.id])].map(([k,l])=>`<button class="chip ${S.f==k?'on':''}" data-f="${k}">${l}</button>`).join('')}</div>
+<div class="card hero rise" style="margin-top:12px"><div class="l">${MONTH} · total</div><div class="big">${fmt(mt)} <small>km</small></div><div style="opacity:.8;font-size:13px">${S.f=='all'?'All '+V.length+' vehicles':S.f}</div>
+<div class="row"><div><small>Today</small><b>${fmt(td)} km</b></div><div><small>Days run</small><b>${run}</b></div><div><small>Avg / day</small><b>${run?Math.round(mt/run):0} km</b></div></div></div>
+<div class="card rise"><div class="lab" style="margin:0">Daily distance</div><div class="ch" role="group" aria-label="Km per day">${Array.from({length:DIM},(_,i)=>{const d=i+1,t=d<=NOW_D?dayTotal(d,S.f):0,fu=d>NOW_D,miss=vs.some(v=>get(v.id,d)&&get(v.id,d).e==null);return `<button data-sd="${d}" ${fu?'disabled':''} aria-label="${dlabel(d)} ${t} km" class="${d==sel?'sel':''} ${fu?'fu':''} ${miss?'ms':''}"><i style="height:${t?Math.max(5,t/mx*100):3}%"></i></button>`}).join('')}</div>
+<div class="cl">${Array.from({length:DIM},(_,i)=>`<span>${[1,5,10,15,20,25,30].includes(i+1)?i+1:''}</span>`).join('')}</div>
+<div class="cc"><b>${dlabel(sel)}</b> · ${fmt(dayTotal(sel,S.f))} km · ${nrun} ${nrun==1?'vehicle':'vehicles'} ran</div></div>
+${S.f=='all'?`<div class="lab">Vehicle-wise</div><div class="card rise" style="padding:6px 16px">${V.map(v=>{const m=monthTotal(v.id),r=daysRun(v.id);return `<button class="vr" style="display:block;width:100%;text-align:left" data-f="${v.id}"><div class="h"><b>${v.id}</b><span>${v.t}</span><em>${fmt(m)} km</em></div><div class="sh"><i style="width:${m/maxv*100}%;background:var(${v.col})"></i></div><div class="s"><span>${r} days · avg ${r?Math.round(m/r):0} km/day</span><span>${Math.round(m/mt*100)}%</span></div></button>`}).join('')}</div>`:''}
+<div class="lab">Day-wise <button data-share>Share PDF</button></div><div class="card rise" style="padding:6px 16px 12px">${show.map(d=>`<div class="dr"><div class="h"><span>${dlabel(d)}${d==NOW_D?'<i class="tg">Today</i>':''}</span><em>${fmt(dayTotal(d,S.f))} km</em></div>${vs.filter(v=>get(v.id,d)).map(v=>{const r=get(v.id,d);return `<div class="v"><b>${v.id}</b><span>${fmt(r.s)} → ${r.e!=null?fmt(r.e):'—'}</span>${r.e!=null?`<em>${r.e-r.s} km</em>`:(d==NOW_D?'<em>Running</em>':'<em class="w">End missing</em>')}</div>`}).join('')}</div>`).join('')}${days.length>6?`<button class="more" data-all>${S.all?'Show less':'Show all '+days.length+' days'}</button>`:''}</div>`}
+const sheet=h=>{$('#sh').innerHTML=h;$('#sh').classList.add('on');$('#scrim').classList.add('on')},close=()=>{$('#sh').classList.remove('on');$('#scrim').classList.remove('on')};
+let tt;const toast=m=>{const e=$('#toast');e.innerHTML=I(P.chk)+m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2300)};
+function rdSheet(){const {vid,k,cap,val}=S.rd,v=V.find(x=>x.id==vid),r=get(vid,NOW_D),min=k=='s'?v.odo:r.s,n=+String(val).replace(/\D/g,''),bad=val!==''&&n<min,okv=val!==''&&!bad;
+sheet(`<div class="shh"><h2>${k=='s'?'Start':'End'} reading</h2><p>${v.id} · ${v.t}</p></div><div class="shb">
+<div class="cam ${cap?'':'ph0'}">${cap?'<span class="odo">'+String(S.rd.det[0]).padStart(6,'0')+'</span><small>Dashboard photo captured</small>':'<span class="odo">000000</span><small>Point at the odometer and capture</small>'}${cap?'':'<span class="scan"></span>'}</div>
+${cap?`<div style="font-weight:800;margin-bottom:8px">Detected km (tap the right one)</div><div class="dc">${S.rd.det.map(x=>`<button data-dv="${x}" class="${n==x?'on':''}">${fmt(x)}</button>`).join('')}</div>`:`<button class="btn" data-cap style="width:100%;margin-bottom:12px">${I(P.cam)}Capture dashboard photo</button>`}
+<div style="font-weight:800;margin:4px 0 8px">Or type km</div><label class="in"><input id="kv" inputmode="numeric" placeholder="${fmt(min)}" value="${val===''?'':fmt(n)}"><span>km</span></label>
+${bad?`<div class="msg bad">Must be at least ${fmt(min)} km (${k=='s'?'last approved reading':'start reading'}).</div>`:okv&&k=='e'?`<div class="msg ok">Driven today: ${fmt(n-r.s)} km</div>`:okv?`<div class="msg ok">${fmt(n-v.odo)} km since last approved reading</div>`:''}</div>
+<div class="shf"><button class="btn" style="width:100%" data-save ${okv?'':'disabled'}>Save ${k=='s'?'start':'end'} reading</button></div>`)}
+document.addEventListener('click',ev=>{const t=ev.target,g=a=>t.closest(`[${a}]`);let x;
+if(t.id=='scrim')return close();
+if(x=g('data-s')){S.tab=x.dataset.s;S.day=NOW_D;document.querySelectorAll('#demo button').forEach(b=>b.classList.toggle('on',b===x));return render()}
+if(x=g('data-tab')){S.tab=x.dataset.tab;return render()}
+if(x=g('data-dd')){S.day=Math.max(1,Math.min(NOW_D,S.day+ +x.dataset.dd));return render()}
+if(x=g('data-f')){S.f=x.dataset.f;S.all=false;const y=$('#bd').scrollTop;render();return}
+if(x=g('data-sd')){S.sel=+x.dataset.sd;const y=$('#bd').scrollTop;render();$('#bd').scrollTop=y;return}
+if(g('data-all')){S.all=!S.all;const y=$('#bd').scrollTop;render();$('#bd').scrollTop=y;return}
+if(g('data-share'))return toast('Report PDF ready to share');
+if(g('data-mt'))return toast('Maintenance opens');
+if(x=g('data-rd')){const [vid,k]=x.dataset.rd.split(':'),v=V.find(q=>q.id==vid);S.rd={vid,k,cap:false,val:'',det:k=='s'?[v.odo+3,v.odo+30,Math.floor((v.odo+3)/10)]:[get(vid,NOW_D).s+41,get(vid,NOW_D).s+410,get(vid,NOW_D).s+4]};return rdSheet()}
+if(g('data-cap')){S.rd.cap=true;return rdSheet()}
+if(x=g('data-dv')){S.rd.val=x.dataset.dv;return rdSheet()}
+if(g('data-save')){const {vid,k,val}=S.rd,n=+String(val).replace(/\D/g,'');if(k=='s')D[vid][NOW_D]={s:n,e:null};else D[vid][NOW_D].e=n;close();render();return toast((k=='s'?'Start':'End')+' reading saved'+(k=='e'?' · '+fmt(n-D[vid][NOW_D].s)+' km today':''))}});
+document.addEventListener('input',e=>{if(e.target.id=='kv'){S.rd.val=e.target.value.replace(/\D/g,'');const el=e.target,pos=el.selectionStart;rdSheet();const n=$('#kv');n.focus();n.setSelectionRange(n.value.length,n.value.length)}});
+render();
+</script>

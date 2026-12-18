@@ -13,6 +13,13 @@ import { mapToAuthenticatedUser } from './mappers/auth-user.mapper';
 import { AuthRepository } from './repositories/auth.repository';
 import { LoginDto, MobileLoginDto, RegisterUserDto, SetMpinDto } from './dto/auth.dto';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { assertManufacturingWorkforceMayLogin } from '../../common/workforce/manufacturing-workforce-login.util';
+import { assertAccountActive } from './account-status.util';
+import {
+  AmbiguousMobileLoginError,
+  MobileLoginScope,
+  resolveUserForMobileLogin,
+} from './mobile-login.scope';
 
 @Injectable()
 export class AuthService {
@@ -28,9 +35,34 @@ export class AuthService {
     return this.authenticateWithPassword(user, dto.password, ipAddress, userAgent);
   }
 
-  async loginWithMobile(dto: MobileLoginDto, ipAddress?: string, userAgent?: string) {
-    const user = await this.authRepository.findUserByMobile(dto.mobile);
-    if (!user?.mpinHash) {
+  async loginWithMobile(
+    dto: MobileLoginDto,
+    ipAddress?: string,
+    userAgent?: string,
+    scope?: MobileLoginScope,
+  ) {
+    const users = await this.authRepository.findUsersByMobile(dto.mobile);
+    const loginScope: MobileLoginScope = {
+      industryCode: scope?.industryCode ?? dto.industryCode,
+      tenantId: scope?.tenantId ?? dto.tenantId,
+    };
+    let user: (typeof users)[number] | null;
+    try {
+      user = resolveUserForMobileLogin(users, loginScope);
+    } catch (e) {
+      if (e instanceof AmbiguousMobileLoginError) {
+        throw new ConflictException({
+          code: 'MOBILE_AMBIGUOUS',
+          message: e.message,
+          accounts: e.accounts,
+        });
+      }
+      throw e;
+    }
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    if (!user.mpinHash) {
       throw new UnauthorizedException('MPIN not set for this mobile number');
     }
     return this.authenticateWithMpin(user, dto.mpin, ipAddress, userAgent);
@@ -93,8 +125,16 @@ export class AuthService {
     ipAddress?: string,
     userAgent?: string,
   ) {
+    assertAccountActive(user);
+    await assertManufacturingWorkforceMayLogin(this.prisma, {
+      id: user.id,
+      tenantId: user.tenantId,
+    });
+
     const permissions = this.authRepository.extractPermissions(user.userRoles);
-    const tokens = await this.generateTokens(user, permissions);
+    const legalScope = await this.resolveLegalEntityScope(user);
+    const roleCodes = this.authRepository.extractRoles(user.userRoles).map((r) => r.code);
+    const tokens = await this.generateTokens(user, permissions, legalScope, roleCodes);
 
     await this.authRepository.updateLastLogin(user.id);
     await this.authRepository.createLoginLog({
@@ -105,9 +145,27 @@ export class AuthService {
       success: true,
     });
 
+    const base = this.sanitizeUser(user, permissions, legalScope);
+    const storefront = await this.resolveStorefrontContext(user.tenantId);
+
     return {
-      user: this.sanitizeUser(user, permissions),
+      user: { ...base, ...storefront },
       tokens,
+    };
+  }
+
+  /** Ecommerce store host hints for post-login redirect (slug / custom domain). */
+  private async resolveStorefrontContext(tenantId: string | null) {
+    if (!tenantId) return {};
+    const settings = await this.prisma.storeSettings.findUnique({
+      where: { tenantId },
+      select: { storeSlug: true, customDomain: true, storeName: true },
+    });
+    if (!settings) return {};
+    return {
+      storeSlug: settings.storeSlug,
+      customDomain: settings.customDomain,
+      storeName: settings.storeName,
     };
   }
 
@@ -123,10 +181,19 @@ export class AuthService {
       throw new UnauthorizedException('User not found');
     }
 
+    assertAccountActive(user);
+
+    await assertManufacturingWorkforceMayLogin(this.prisma, {
+      id: user.id,
+      tenantId: user.tenantId,
+    });
+
     await this.authRepository.revokeRefreshToken(refreshToken);
 
     const permissions = this.authRepository.extractPermissions(user.userRoles);
-    return this.generateTokens(user, permissions);
+    const legalScope = await this.resolveLegalEntityScope(user);
+    const roleCodes = this.authRepository.extractRoles(user.userRoles).map((r) => r.code);
+    return this.generateTokens(user, permissions, legalScope, roleCodes);
   }
 
   async logout(refreshToken: string) {
@@ -140,9 +207,18 @@ export class AuthService {
       throw new ConflictException('Email already registered');
     }
 
-    const existingMobile = await this.authRepository.findUserByMobile(dto.mobile);
-    if (existingMobile) {
-      throw new ConflictException('Mobile number already registered');
+    if (dto.tenantId) {
+      const existingMobile = await this.authRepository.findUserByMobile(dto.mobile, dto.tenantId);
+      if (existingMobile) {
+        throw new ConflictException('Mobile number already registered for this tenant');
+      }
+    } else {
+      const platformUsers = (await this.authRepository.findUsersByMobile(dto.mobile)).filter(
+        (u) => !u.tenantId,
+      );
+      if (platformUsers.length) {
+        throw new ConflictException('Mobile number already registered');
+      }
     }
 
     const passwordHash = await bcrypt.hash(dto.password, 12);
@@ -187,17 +263,32 @@ export class AuthService {
       if (!valid) {
         throw new UnauthorizedException('Current MPIN is incorrect');
       }
-    } else if (user.mpinHash && !dto.currentMpin) {
+    } else if (user.mpinHash && !dto.currentMpin && !user.mpinMustChange) {
       throw new ConflictException('currentMpin is required to change MPIN');
     }
 
     const mpinHash = await bcrypt.hash(dto.mpin, 12);
     await this.prisma.user.update({
       where: { id: userId },
-      data: { mpinHash, updatedBy: userId },
+      data: { mpinHash, mpinMustChange: false, updatedBy: userId },
     });
 
     return { message: 'MPIN updated successfully' };
+  }
+
+  async verifyMpin(userId: string, mpin: string) {
+    const user = await this.authRepository.findUserById(userId);
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+    if (!user.mpinHash) {
+      throw new UnauthorizedException('MPIN not set for this account');
+    }
+    const valid = await bcrypt.compare(mpin, user.mpinHash);
+    if (!valid) {
+      throw new UnauthorizedException('Incorrect MPIN');
+    }
+    return { message: 'MPIN verified' };
   }
 
   async getProfile(userId: string) {
@@ -206,7 +297,35 @@ export class AuthService {
       throw new UnauthorizedException('User not found');
     }
     const permissions = this.authRepository.extractPermissions(user.userRoles);
-    return this.sanitizeUser(user, permissions);
+    const legalScope = await this.resolveLegalEntityScope(user);
+    const base = this.sanitizeUser(user, permissions, legalScope);
+    const storefront = await this.resolveStorefrontContext(user.tenantId);
+    return { ...base, ...storefront };
+  }
+
+  async updateMobilePreferences(userId: string, preferredLanguage: 'te' | 'hi' | 'en') {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { preferredLanguage, updatedBy: userId },
+    });
+    return this.getProfile(userId);
+  }
+
+  private async resolveLegalEntityScope(
+    user: { branch?: { legalEntityId?: string | null } | null },
+  ): Promise<{ legalEntityId?: string; legalEntityScopeLocked: boolean }> {
+    const legalEntityId = user.branch?.legalEntityId ?? undefined;
+    if (!legalEntityId) {
+      return { legalEntityScopeLocked: false };
+    }
+    const entity = await this.prisma.legalEntity.findFirst({
+      where: { id: legalEntityId },
+      select: { isPrimary: true },
+    });
+    return {
+      legalEntityId,
+      legalEntityScopeLocked: entity ? !entity.isPrimary : false,
+    };
   }
 
   private async generateTokens(
@@ -217,9 +336,16 @@ export class AuthService {
       tenantId: string | null;
       businessUnitId: string | null;
       branchId: string | null;
+      branch?: { legalEntityId?: string | null } | null;
     },
     permissions: string[],
+    legalScope?: { legalEntityId?: string; legalEntityScopeLocked: boolean },
+    roleCodes: string[] = [],
   ): Promise<TokenPair> {
+    const scope = legalScope ?? {
+      legalEntityId: user.branch?.legalEntityId ?? undefined,
+      legalEntityScopeLocked: false,
+    };
     const payload = {
       sub: user.id,
       email: user.email,
@@ -227,13 +353,21 @@ export class AuthService {
       tenantId: user.tenantId ?? undefined,
       businessUnitId: user.businessUnitId ?? undefined,
       branchId: user.branchId ?? undefined,
+      legalEntityId: scope.legalEntityId,
+      legalEntityScopeLocked: scope.legalEntityScopeLocked,
       permissions,
+      roleCodes,
     };
 
-    const accessToken = this.jwtService.sign(payload);
+    const accessExpiresIn =
+      this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') || '8h';
+    const accessToken = this.jwtService.sign(payload, {
+      expiresIn: accessExpiresIn,
+    });
     const refreshToken = uuidv4();
 
-    const refreshExpiresIn = this.configService.get<string>('JWT_REFRESH_EXPIRES_IN', '7d');
+    const refreshExpiresIn =
+      this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') || '7d';
     const expiresAt = this.calculateExpiry(refreshExpiresIn);
 
     await this.authRepository.createRefreshToken(user.id, refreshToken, expiresAt);
@@ -241,24 +375,26 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      expiresIn: 900,
+      expiresIn: this.durationToSeconds(accessExpiresIn),
     };
   }
 
-  private calculateExpiry(duration: string): Date {
+  private durationToSeconds(duration: string): number {
     const match = duration.match(/^(\d+)([dhms])$/);
-    if (!match) return new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
+    if (!match) return 8 * 60 * 60;
     const value = parseInt(match[1], 10);
     const unit = match[2];
     const multipliers: Record<string, number> = {
-      d: 24 * 60 * 60 * 1000,
-      h: 60 * 60 * 1000,
-      m: 60 * 1000,
-      s: 1000,
+      d: 24 * 60 * 60,
+      h: 60 * 60,
+      m: 60,
+      s: 1,
     };
+    return value * (multipliers[unit] ?? multipliers.h);
+  }
 
-    return new Date(Date.now() + value * (multipliers[unit] ?? multipliers.d));
+  private calculateExpiry(duration: string): Date {
+    return new Date(Date.now() + this.durationToSeconds(duration) * 1000);
   }
 
   private sanitizeUser(
@@ -272,6 +408,8 @@ export class AuthService {
       businessUnitId: string | null;
       branchId: string | null;
       mobile: string | null;
+      mpinMustChange?: boolean;
+      preferredLanguage?: string | null;
       status: string;
       lastLoginAt: Date | null;
       userRoles: Array<{ role: { id: string; code: string; name: string } }>;
@@ -282,17 +420,31 @@ export class AuthService {
         industry: { id: string; code: string; name: string };
       } | null;
       businessUnit?: { id: string; name: string; code: string } | null;
-      branch?: { id: string; name: string; code: string } | null;
+      branch?: { id: string; name: string; code: string; legalEntityId?: string | null } | null;
     },
     permissions: string[],
-  ): AuthenticatedUser & { mobile?: string; status: string; lastLoginAt?: Date } {
+    legalScope?: { legalEntityId?: string; legalEntityScopeLocked: boolean },
+  ): AuthenticatedUser & {
+    mobile?: string;
+    status: string;
+    lastLoginAt?: Date;
+    mpinMustChange?: boolean;
+    preferredLanguage?: 'te' | 'hi' | 'en' | null;
+  } {
     const roles = this.authRepository.extractRoles(user.userRoles);
+    const lang = user.preferredLanguage;
+    const preferredLanguage =
+      lang === 'te' || lang === 'hi' || lang === 'en' ? lang : null;
 
     return {
-      ...mapToAuthenticatedUser(user, permissions, roles),
+      ...mapToAuthenticatedUser(user, permissions, roles, {
+        legalEntityScopeLocked: legalScope?.legalEntityScopeLocked,
+      }),
       mobile: user.mobile ?? undefined,
       status: user.status,
       lastLoginAt: user.lastLoginAt ?? undefined,
+      mpinMustChange: Boolean(user.mpinMustChange),
+      preferredLanguage,
     };
   }
 }

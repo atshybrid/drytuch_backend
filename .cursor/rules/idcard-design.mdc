@@ -1,0 +1,44 @@
+---
+description: ID card design — keep ID Card Studio template unchanged (reference/idcard)
+globs:
+  - reference/idcard/**
+  - apps/api/**/manufacturing-hrm-id-card*
+  - apps/api/**/id-card-studio/**
+  - packages/common/src/id-card-pdf.ts
+  - apps/mobile/src/lib/employee-id-card.ts
+alwaysApply: false
+---
+
+# ID Card design — DO NOT redesign
+
+The ID card visual design is **final**. It lives ONLY in:
+
+- `reference/idcard/lib/template.js` (source of truth — copy from id-card-studio zip)
+- `reference/idcard/lib/generator.js` (Puppeteer PDF/JPG — do not replace with pdfkit/jsPDF)
+
+Reference pixels: `reference/idcard/samples/front.jpg`, `reference/idcard/samples/back.jpg`.
+
+## Rules
+
+1. **Never** rewrite, restyle, or "improve" `template.js` unless the user asks for one **specific** visual change in a named function (`frontPortrait`, `backPortrait`, etc.).
+2. **Never** build a parallel card layout in TypeScript HTML strings, React, canvas, pdfkit, or jsPDF. Gumasta must call `renderHtml(data, 'both')` from `template.js`.
+3. PDF/JPG export uses `generatePdf` / `generateJpgs` from `generator.js` (Puppeteer). Mobile downloads `GET …/id-card.pdf` and `…/id-card.jpg` — do not use expo-print on card HTML.
+4. Measurements in template are **mm** via `m(n)`. New elements must use `m(n)`, not px.
+5. Fonts: Inter, Noto Sans, Noto Sans Telugu. Missing Inter changes the look on server/dev machines.
+6. Colours only via `primaryColor` / `accentColor` in card **data**, not new hardcoded brand hex in adapters.
+7. Integration layer: only map employee/settings → template data shape (`manufacturing-hrm-id-card-template.bridge.ts`). No layout in the bridge.
+
+## Gumasta wiring
+
+| Layer | Role |
+|-------|------|
+| `manufacturing-hrm-id-card-template.bridge.ts` | Map `EmployeeIdCardInput` → template fields; `require()` template.js |
+| `manufacturing-hrm.service.ts` | `buildEmployeeIdCard` → `await renderEmployeeIdCardHtml(...)` |
+| `employee-id-card.ts` (mobile) | Share PDF/QR — no card HTML in RN |
+
+## Small changes (examples)
+
+- Extra line on card → `extraFields: "Class: 10-A"` in data, no template edit.
+- Round photo → edit **one** line in `frontPortrait()` only; leave rest identical.
+
+Do **not** prompt Cursor with "improve ID card design" — it will rewrite the template.

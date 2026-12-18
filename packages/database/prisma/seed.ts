@@ -1,5 +1,8 @@
 import { PrismaClient, PlanTier, UserType, EntityStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { loadRootEnv } from './load-env';
+
+loadRootEnv();
 
 const prisma = new PrismaClient();
 
@@ -49,6 +52,42 @@ const PERMISSIONS = [
   { code: 'master.hsn.read', name: 'Read HSN Code', module: 'master' },
   { code: 'master.hsn.update', name: 'Update HSN Code', module: 'master' },
   { code: 'master.hsn.delete', name: 'Delete HSN Code', module: 'master' },
+  { code: 'master.sac.create', name: 'Create SAC Code', module: 'master' },
+  { code: 'master.sac.read', name: 'Read SAC Code', module: 'master' },
+  { code: 'master.sac.update', name: 'Update SAC Code', module: 'master' },
+  { code: 'master.sac.delete', name: 'Delete SAC Code', module: 'master' },
+  // Salon (Spa & Salon vertical)
+  { code: 'salon.read', name: 'Read Salon Data', module: 'salon' },
+  { code: 'salon.manage', name: 'Manage Salon Operations', module: 'salon' },
+  { code: 'salon.billing', name: 'Salon GST Billing', module: 'salon' },
+  // Workspace / Office lease & rent
+  { code: 'workspace.read', name: 'Read Workspace Data', module: 'workspace' },
+  { code: 'workspace.manage', name: 'Manage Workspace Property', module: 'workspace' },
+  { code: 'workspace.billing', name: 'Workspace Rent Billing', module: 'workspace' },
+  { code: 'workspace.leases', name: 'Manage Leases & Agreements', module: 'workspace' },
+  // Cafe / Office canteen
+  { code: 'cafe.read', name: 'Read Cafe Data', module: 'cafe' },
+  { code: 'cafe.manage', name: 'Manage Cafe Operations', module: 'cafe' },
+  { code: 'cafe.billing', name: 'Cafe Counter Billing', module: 'cafe' },
+  { code: 'cafe.passes', name: 'Manage Meal Passes', module: 'cafe' },
+  { code: 'cafe.inventory', name: 'Raw Material & Stock', module: 'cafe' },
+  { code: 'cafe.inventory.consume', name: 'Log kitchen raw consumption', module: 'cafe' },
+  { code: 'cafe.staff', name: 'Staff & Attendance', module: 'cafe' },
+  { code: 'cafe.purchase.read', name: 'View Cafe Purchases', module: 'cafe' },
+  { code: 'cafe.purchase.create', name: 'Create Cafe Purchase Orders', module: 'cafe' },
+  { code: 'cafe.purchase.approve', name: 'Approve Cafe Purchases', module: 'cafe' },
+  { code: 'cafe.purchase.receive', name: 'Receive Cafe Purchase Stock', module: 'cafe' },
+  { code: 'cafe.cash.read', name: 'View Cafe Cash', module: 'cafe' },
+  { code: 'cafe.cash.shift', name: 'Open/close own counter shift', module: 'cafe' },
+  { code: 'cafe.cash.manage', name: 'Manage Cafe Cash Handover & Deposits', module: 'cafe' },
+  { code: 'cafe.cash.approve', name: 'Approve Cafe Cash Actions', module: 'cafe' },
+  { code: 'cafe.expense.read', name: 'View Cafe Expenses', module: 'cafe' },
+  { code: 'cafe.expense.manage', name: 'Create Cafe Expenses', module: 'cafe' },
+  { code: 'cafe.expense.approve', name: 'Approve Cafe Expenses', module: 'cafe' },
+  // Accounting / CA portal (GSTR-1 Phase 1 — export, not GSTN e-file)
+  { code: 'accounting.gstr1.read', name: 'View GSTR-1 reports', module: 'accounting' },
+  { code: 'accounting.gstr1.export', name: 'Export GSTR-1 CSV', module: 'accounting' },
+  { code: 'accounting.ca.manage', name: 'Invite / manage CA login', module: 'accounting' },
   // Catalog (Phase 2)
   { code: 'catalog.global-product.create', name: 'Create Global Product', module: 'catalog' },
   { code: 'catalog.global-product.read', name: 'Read Global Product', module: 'catalog' },
@@ -75,6 +114,8 @@ const PERMISSIONS = [
   { code: 'sales.invoice.read', name: 'Read Invoice', module: 'sales' },
   { code: 'sales.invoice.update', name: 'Update Invoice', module: 'sales' },
   { code: 'sales.invoice.delete', name: 'Delete Invoice', module: 'sales' },
+  { code: 'store.orders.manage', name: 'Manage store orders & shipping', module: 'sales', description: 'Ecommerce mobile: orders, COD, Delhivery' },
+  { code: 'store.fulfill.pack', name: 'Pack store orders', module: 'sales', description: 'Ecommerce pack queue' },
   // Purchase (Phase 5)
   { code: 'purchase.order.create', name: 'Create Purchase Order', module: 'purchase' },
   { code: 'purchase.order.read', name: 'Read Purchase Order', module: 'purchase' },
@@ -114,6 +155,24 @@ const INDUSTRIES = [
     code: 'ECOMMERCE',
     description: 'Online stores, D2C brands, and marketplace sellers',
   },
+  {
+    name: 'Spa & Salon',
+    code: 'SPA_SALON',
+    description:
+      'Beauty salons, spas, and wellness studios — services, appointments, GST billing, memberships',
+  },
+  {
+    name: 'Office & Workspace Lease',
+    code: 'WORKSPACE_RENT',
+    description:
+      'Office spaces, coworking, and commercial lease — SFT rent, CAM, power billing, GST invoices',
+  },
+  {
+    name: 'Cafe & Office Canteen',
+    code: 'CAFE_OFFICE',
+    description:
+      'Small cafe, office canteen — token billing, KOT, meal passes, credit billing, TV display',
+  },
 ];
 
 /** Retired industry codes → new code (tenant migration on seed). */
@@ -137,6 +196,21 @@ const RETIRED_INDUSTRY_CODES = Object.keys(RETIRED_INDUSTRY_CODE_MAP);
 
 const PLANS = [
   {
+    name: 'Free Test',
+    code: 'FREE_TEST',
+    tier: PlanTier.STARTER,
+    price: 0,
+    features: [
+      { feature: 'users_limit', value: '5' },
+      { feature: 'branches_limit', value: '1' },
+      { feature: 'warehouses_limit', value: '1' },
+      { feature: 'ocr_credits', value: '100' },
+      { feature: 'ai_credits', value: '200' },
+      { feature: 'salon_staff_limit', value: '10' },
+      { feature: 'salon_rooms_limit', value: '6' },
+    ],
+  },
+  {
     name: 'Starter',
     code: 'STARTER',
     tier: PlanTier.STARTER,
@@ -147,6 +221,8 @@ const PLANS = [
       { feature: 'warehouses_limit', value: '1' },
       { feature: 'ocr_credits', value: '50' },
       { feature: 'ai_credits', value: '100' },
+      { feature: 'salon_staff_limit', value: '5' },
+      { feature: 'salon_rooms_limit', value: '3' },
     ],
   },
   {
@@ -160,6 +236,28 @@ const PLANS = [
       { feature: 'warehouses_limit', value: '5' },
       { feature: 'ocr_credits', value: '500' },
       { feature: 'ai_credits', value: '1000' },
+      { feature: 'salon_staff_limit', value: '20' },
+      { feature: 'salon_rooms_limit', value: '10' },
+      { feature: 'digital_marketing', value: 'true' },
+    ],
+  },
+  {
+    name: 'Digital Marketing',
+    code: 'DIGITAL_MARKETING',
+    tier: PlanTier.PROFESSIONAL,
+    price: 4999,
+    features: [
+      { feature: 'users_limit', value: '20' },
+      { feature: 'branches_limit', value: '5' },
+      { feature: 'warehouses_limit', value: '5' },
+      { feature: 'ocr_credits', value: '500' },
+      { feature: 'ai_credits', value: '2000' },
+      { feature: 'salon_staff_limit', value: '20' },
+      { feature: 'salon_rooms_limit', value: '10' },
+      { feature: 'digital_marketing', value: 'true' },
+      { feature: 'google_shopping', value: 'true' },
+      { feature: 'meta_catalog', value: 'true' },
+      { feature: 'ai_seo_bulk', value: 'true' },
     ],
   },
   {
@@ -173,6 +271,12 @@ const PLANS = [
       { feature: 'warehouses_limit', value: 'unlimited' },
       { feature: 'ocr_credits', value: 'unlimited' },
       { feature: 'ai_credits', value: 'unlimited' },
+      { feature: 'salon_staff_limit', value: 'unlimited' },
+      { feature: 'salon_rooms_limit', value: 'unlimited' },
+      { feature: 'digital_marketing', value: 'true' },
+      { feature: 'google_shopping', value: 'true' },
+      { feature: 'meta_catalog', value: 'true' },
+      { feature: 'ai_seo_bulk', value: 'true' },
     ],
   },
 ];
@@ -200,6 +304,103 @@ async function main() {
   }
   await migrateAndRetireIndustries();
   console.log(`✅ ${INDUSTRIES.length} industries seeded`);
+
+  // Spa & Salon industry modules (SuperAdmin toggles + provisioning)
+  const spaIndustry = await prisma.industry.findFirst({
+    where: { code: 'SPA_SALON', deletedAt: null },
+  });
+  if (spaIndustry) {
+    for (const moduleCode of [
+      'salon',
+      'appointments',
+      'memberships',
+      'partner',
+      'ai',
+      'accounting',
+    ]) {
+      await prisma.industryModule.upsert({
+        where: {
+          industryId_moduleCode: { industryId: spaIndustry.id, moduleCode },
+        },
+        update: { isEnabled: true, deletedAt: null },
+        create: { industryId: spaIndustry.id, moduleCode, isEnabled: true },
+      });
+    }
+    console.log('✅ SPA_SALON industry modules seeded');
+  }
+
+  const workspaceIndustry = await prisma.industry.findFirst({
+    where: { code: 'WORKSPACE_RENT', deletedAt: null },
+  });
+  if (workspaceIndustry) {
+    for (const moduleCode of [
+      'workspace',
+      'leases',
+      'billing',
+      'partner',
+      'ai',
+      'accounting',
+    ]) {
+      await prisma.industryModule.upsert({
+        where: {
+          industryId_moduleCode: { industryId: workspaceIndustry.id, moduleCode },
+        },
+        update: { isEnabled: true, deletedAt: null },
+        create: { industryId: workspaceIndustry.id, moduleCode, isEnabled: true },
+      });
+    }
+    console.log('✅ WORKSPACE_RENT industry modules seeded');
+  }
+
+  const cafeIndustry = await prisma.industry.findFirst({
+    where: { code: 'CAFE_OFFICE', deletedAt: null },
+  });
+  if (cafeIndustry) {
+    for (const moduleCode of [
+      'cafe',
+      'billing',
+      'inventory',
+      'partner',
+      'ai',
+      'accounting',
+    ]) {
+      await prisma.industryModule.upsert({
+        where: {
+          industryId_moduleCode: { industryId: cafeIndustry.id, moduleCode },
+        },
+        update: { isEnabled: true, deletedAt: null },
+        create: { industryId: cafeIndustry.id, moduleCode, isEnabled: true },
+      });
+    }
+    console.log('✅ CAFE_OFFICE industry modules seeded');
+  }
+
+  const ecommerceIndustry = await prisma.industry.findFirst({
+    where: { code: 'ECOMMERCE', deletedAt: null },
+  });
+  if (ecommerceIndustry) {
+    for (const moduleCode of [
+      'storefront',
+      'inventory',
+      'catalog',
+      'sales',
+      'purchase',
+      'partner',
+      'manufacture',
+      'digital_marketing',
+      'accounting',
+      'ai',
+    ]) {
+      await prisma.industryModule.upsert({
+        where: {
+          industryId_moduleCode: { industryId: ecommerceIndustry.id, moduleCode },
+        },
+        update: { isEnabled: true, deletedAt: null },
+        create: { industryId: ecommerceIndustry.id, moduleCode, isEnabled: true },
+      });
+    }
+    console.log('✅ ECOMMERCE industry modules seeded (storefront + store + manufacture)');
+  }
 
   // Plans
   for (const plan of PLANS) {
@@ -253,15 +454,15 @@ async function main() {
   }
   console.log('✅ Super Admin role seeded with all permissions');
 
-  // Super Admin user
+  // Super Admin user — email login; mobile freed for DryTuch store admin (8282868389)
   const passwordHash = await bcrypt.hash('SuperAdmin@123', 12);
   const mpinHash = await bcrypt.hash('1947', 12);
   const superAdmin = await prisma.user.upsert({
     where: { email: 'admin@gumasta.com' },
-    update: { mobile: '8282868389', mpinHash },
+    update: { mpinHash, passwordHash },
     create: {
       email: 'admin@gumasta.com',
-      mobile: '8282868389',
+      mobile: null,
       passwordHash,
       mpinHash,
       firstName: 'Super',
@@ -277,20 +478,27 @@ async function main() {
     create: { userId: superAdmin.id, roleId: superAdminRole.id },
   });
   console.log('✅ Super Admin user: admin@gumasta.com / SuperAdmin@123');
-  console.log('✅ Super Admin mobile login: 8282868389 / MPIN 1947');
+  console.log('✅ DryTuch store admin mobile (after industry seeds): 8282868389 / MPIN 1947');
 
   await seedMasterData();
   await seedIndustrySampleAccounts();
   await seedPartnerData();
+  await seedAccountantRoles();
+  await seedWorkspaceDemo();
+  await seedCafeDemo();
   console.log('🎉 Seed completed successfully!');
 }
 
 const TENANT_ADMIN_PERMISSION_CODES = [
   ...PERMISSIONS.filter((p) =>
-    ['partner', 'sales', 'purchase', 'inventory', 'master', 'ai'].includes(p.module),
+    ['partner', 'sales', 'purchase', 'inventory', 'master', 'ai', 'accounting'].includes(
+      p.module,
+    ),
   ).map((p) => p.code),
   'tenant.read',
   'tenant.update',
+  'identity.user.create',
+  'identity.user.read',
   'catalog.global-product.read',
   'catalog.global-product.search',
   'catalog.tenant-product.create',
@@ -299,6 +507,28 @@ const TENANT_ADMIN_PERMISSION_CODES = [
   'catalog.tenant-product.delete',
   'catalog.tenant-product.import',
   'inventory.opening-stock.create',
+  'salon.read',
+  'salon.manage',
+  'salon.billing',
+  'workspace.read',
+  'workspace.manage',
+  'workspace.billing',
+  'workspace.leases',
+  'cafe.read',
+  'cafe.manage',
+  'cafe.billing',
+  'cafe.passes',
+  'cafe.inventory',
+  'cafe.staff',
+];
+
+const ACCOUNTANT_PERMISSION_CODES = [
+  'accounting.gstr1.read',
+  'accounting.gstr1.export',
+  'tenant.read',
+  'salon.read',
+  'workspace.read',
+  'sales.invoice.read',
 ];
 
 const INDUSTRY_SAMPLE_ACCOUNTS = [
@@ -342,8 +572,10 @@ const INDUSTRY_SAMPLE_ACCOUNTS = [
     industryCode: 'ECOMMERCE',
     businessName: 'Drytuch',
     email: 'demo.drytuch@gumasta.demo',
-    mobile: '9100100005',
-    mpin: '1005',
+    /** Keep tenant phone stable for DRYTUCH_TENANT_MOBILE resolve */
+    tenantMobile: '9100100005',
+    mobile: '8282868389',
+    mpin: '1947',
     firstName: 'Drytuch',
     lastName: 'Admin',
   },
@@ -433,12 +665,17 @@ async function seedIndustrySampleAccounts() {
       where: { email: account.email, deletedAt: null },
     });
 
+    const tenantMobile =
+      'tenantMobile' in account && account.tenantMobile
+        ? account.tenantMobile
+        : account.mobile;
+
     const tenant = existingTenant
       ? await prisma.tenant.update({
           where: { id: existingTenant.id },
           data: {
             businessName: account.businessName,
-            mobile: account.mobile,
+            mobile: tenantMobile,
             industryId: industry.id,
             status: EntityStatus.ACTIVE,
           },
@@ -447,7 +684,7 @@ async function seedIndustrySampleAccounts() {
           data: {
             industryId: industry.id,
             businessName: account.businessName,
-            mobile: account.mobile,
+            mobile: tenantMobile,
             email: account.email,
             gstin: account.industryCode === 'DISTRIBUTOR' ? '37AABCR1234A1Z5' : undefined,
             status: EntityStatus.ACTIVE,
@@ -606,6 +843,13 @@ async function seedMasterData() {
     { code: 'LTR', name: 'Litre', symbol: 'L', type: 'VOLUME' as const },
     { code: 'ML', name: 'Millilitre', symbol: 'ml', type: 'VOLUME' as const },
     { code: 'PCS', name: 'Pieces', symbol: 'pcs', type: 'COUNT' as const },
+    { code: 'NOS', name: 'Numbers', symbol: 'nos', type: 'COUNT' as const },
+    { code: 'UNT', name: 'Units', symbol: 'unt', type: 'COUNT' as const },
+    { code: 'BTL', name: 'Bottle', symbol: 'btl', type: 'COUNT' as const },
+    { code: 'JAR', name: 'Jar', symbol: 'jar', type: 'COUNT' as const },
+    { code: 'PAC', name: 'Packet', symbol: 'pkt', type: 'COUNT' as const },
+    { code: 'PKT', name: 'Packet (alt)', symbol: 'pkt', type: 'COUNT' as const },
+    { code: 'CAN', name: 'Can', symbol: 'can', type: 'COUNT' as const },
     { code: 'BOX', name: 'Box', symbol: 'box', type: 'COUNT' as const },
     { code: 'BAG', name: 'Bag', symbol: 'bag', type: 'COUNT' as const },
     { code: 'CARTON', name: 'Carton', symbol: 'ctn', type: 'COUNT' as const },
@@ -627,6 +871,10 @@ async function seedMasterData() {
     { from: 'LTR', to: 'ML', factor: 1000 },
     { from: 'CARTON', to: 'PCS', factor: 24 },
     { from: 'BOX', to: 'PCS', factor: 12 },
+    { from: 'BTL', to: 'PCS', factor: 1 },
+    { from: 'JAR', to: 'PCS', factor: 1 },
+    { from: 'PAC', to: 'PCS', factor: 1 },
+    { from: 'CAN', to: 'KG', factor: 27.5 },
   ];
   for (const conv of conversions) {
     await prisma.uomConversion.upsert({
@@ -673,7 +921,14 @@ async function seedMasterData() {
   const industries = await prisma.industry.findMany({
     where: {
       code: {
-        in: ['DISTRIBUTOR', 'TRADER', 'AGRICULTURAL_INPUTS', 'HARDWARE_SANITARY', 'ECOMMERCE'],
+        in: [
+          'DISTRIBUTOR',
+          'TRADER',
+          'AGRICULTURAL_INPUTS',
+          'HARDWARE_SANITARY',
+          'ECOMMERCE',
+          'SPA_SALON',
+        ],
       },
     },
   });
@@ -722,6 +977,43 @@ async function seedMasterData() {
     hsnMap[hsn.code] = row.id;
   }
   console.log(`✅ ${hsnEntries.length} HSN codes seeded`);
+
+  // SAC (service GST) — Spa & Salon / beauty services
+  const sacEntries = [
+    {
+      code: '999723',
+      description: 'Beauty and physical well-being services',
+      gst: 'GST18',
+    },
+    {
+      code: '999721',
+      description: 'Hairdressing and barbers services',
+      gst: 'GST18',
+    },
+    {
+      code: '999722',
+      description: 'Cosmetic treatment, manicure and pedicure services',
+      gst: 'GST18',
+    },
+    {
+      code: '999729',
+      description: 'Other beauty treatment services n.e.c.',
+      gst: 'GST18',
+    },
+  ];
+  for (const sac of sacEntries) {
+    await prisma.sacCode.upsert({
+      where: { code: sac.code },
+      update: { description: sac.description, gstRateId: gstMap[sac.gst] },
+      create: {
+        code: sac.code,
+        description: sac.description,
+        gstRateId: gstMap[sac.gst],
+        isActive: true,
+      },
+    });
+  }
+  console.log(`✅ ${sacEntries.length} SAC codes seeded`);
 
   await seedGlobalProductsByIndustry({ brandMap, categoryMap, hsnMap, gstMap, uomMap });
 }
@@ -948,6 +1240,50 @@ async function seedIndustryCategories(
         ],
       },
     ],
+    SPA_SALON: [
+      {
+        code: 'HAIR',
+        name: 'Hair',
+        children: [
+          { code: 'HAIR_CUT', name: 'Cut & Style' },
+          { code: 'HAIR_COLOR', name: 'Color & Highlights' },
+          { code: 'HAIR_TREAT', name: 'Treatments & Spa' },
+        ],
+      },
+      {
+        code: 'SKIN',
+        name: 'Skin & Face',
+        children: [
+          { code: 'FACIALS', name: 'Facials' },
+          { code: 'CLEANUP', name: 'Cleanup & Glow' },
+          { code: 'BRIDAL_SKIN', name: 'Bridal Skin' },
+        ],
+      },
+      {
+        code: 'NAILS',
+        name: 'Nails',
+        children: [
+          { code: 'MANICURE', name: 'Manicure' },
+          { code: 'PEDICURE', name: 'Pedicure' },
+        ],
+      },
+      {
+        code: 'SPA_BODY',
+        name: 'Spa & Body',
+        children: [
+          { code: 'MASSAGE', name: 'Massage' },
+          { code: 'BODY_SCRUB', name: 'Body Scrub & Wrap' },
+        ],
+      },
+      {
+        code: 'PACKAGES',
+        name: 'Packages & Memberships',
+        children: [
+          { code: 'COMBO_PACK', name: 'Combo Packages' },
+          { code: 'MEMBERSHIP', name: 'Memberships' },
+        ],
+      },
+    ],
   };
 
   const categoryMap: Record<string, Record<string, string>> = {};
@@ -1029,7 +1365,14 @@ async function seedGlobalProductsByIndustry(maps: {
   const industries = await prisma.industry.findMany({
     where: {
       code: {
-        in: ['DISTRIBUTOR', 'TRADER', 'AGRICULTURAL_INPUTS', 'HARDWARE_SANITARY', 'ECOMMERCE'],
+        in: [
+          'DISTRIBUTOR',
+          'TRADER',
+          'AGRICULTURAL_INPUTS',
+          'HARDWARE_SANITARY',
+          'ECOMMERCE',
+          'SPA_SALON',
+        ],
       },
     },
   });
@@ -1529,11 +1872,16 @@ async function seedGlobalProductsByIndustry(maps: {
       const cartonUomId = v.cartonUom ? maps.uomMap[v.cartonUom] : undefined;
       if (!baseUomId) continue;
 
-      const existingVariant = await prisma.globalProductVariant.findFirst({
-        where: { globalProductId: product.id, sku: v.sku },
-      });
+      // SKU is globally unique — look up by SKU first so re-seeds stay idempotent
+      // even when GlobalProduct rows were recreated with new IDs.
+      const existingVariant = v.sku
+        ? await prisma.globalProductVariant.findUnique({ where: { sku: v.sku } })
+        : await prisma.globalProductVariant.findFirst({
+            where: { globalProductId: product.id, variantName: v.variantName },
+          });
 
       const variantData = {
+        globalProductId: product.id,
         variantName: v.variantName,
         barcode: v.barcode,
         cartonBarcode: v.cartonBarcode,
@@ -1551,7 +1899,7 @@ async function seedGlobalProductsByIndustry(maps: {
         });
       } else {
         await prisma.globalProductVariant.create({
-          data: { globalProductId: product.id, sku: v.sku, ...variantData },
+          data: { sku: v.sku, ...variantData },
         });
       }
     }
@@ -1729,11 +2077,1273 @@ async function seedPartnerData() {
   }
 }
 
-main()
-  .catch((e) => {
-    console.error('❌ Seed failed:', e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
+/** Ensure every tenant has an ACCOUNTANT system role (CA portal). */
+async function seedAccountantRoles() {
+  const tenants = await prisma.tenant.findMany({
+    where: { deletedAt: null },
+    select: { id: true, businessName: true },
   });
+  const permissionRows = await prisma.permission.findMany({
+    where: { code: { in: ACCOUNTANT_PERMISSION_CODES } },
+  });
+  const permissionByCode = new Map(permissionRows.map((p) => [p.code, p.id]));
+
+  let created = 0;
+  for (const tenant of tenants) {
+    let role = await prisma.role.findFirst({
+      where: { tenantId: tenant.id, code: 'ACCOUNTANT', deletedAt: null },
+    });
+    if (!role) {
+      role = await prisma.role.create({
+        data: {
+          tenantId: tenant.id,
+          name: 'Accountant / CA',
+          code: 'ACCOUNTANT',
+          description: `CA portal for ${tenant.businessName} — GSTR-1 view & export`,
+          isSystem: true,
+          status: EntityStatus.ACTIVE,
+        },
+      });
+      created += 1;
+    }
+    for (const code of ACCOUNTANT_PERMISSION_CODES) {
+      const permissionId = permissionByCode.get(code);
+      if (!permissionId) continue;
+      await prisma.rolePermission.upsert({
+        where: {
+          roleId_permissionId: { roleId: role.id, permissionId },
+        },
+        update: {},
+        create: { roleId: role.id, permissionId },
+      });
+    }
+  }
+  console.log(
+    `✅ ACCOUNTANT roles synced for ${tenants.length} tenant(s) (${created} created)`,
+  );
+}
+
+/** Demo workspace tenant for housefirst.in */
+async function seedWorkspaceDemo() {
+  const WORKSPACE_SLUG = 'housefirst';
+  const WORKSPACE_DOMAIN = 'housefirst.in';
+  const industry = await prisma.industry.findFirst({
+    where: { code: 'WORKSPACE_RENT', deletedAt: null },
+  });
+  if (!industry) return;
+
+  const email = 'demo.workspace@gumasta.demo';
+  const mobile = '9100100006';
+  const mpin = '1947';
+  const passwordHash = await bcrypt.hash('Demo@123', 12);
+  const mpinHash = await bcrypt.hash(mpin, 12);
+
+  const permissionRows = await prisma.permission.findMany({
+    where: {
+      code: {
+        in: [
+          'workspace.read',
+          'workspace.manage',
+          'workspace.billing',
+          'workspace.leases',
+          'tenant.read',
+          'tenant.update',
+          'identity.user.create',
+          'identity.user.read',
+          'accounting.gstr1.read',
+          'accounting.gstr1.export',
+          'accounting.ca.manage',
+          'master.gst.read',
+          'master.sac.read',
+          'partner.read',
+          'partner.create',
+          'partner.update',
+        ],
+      },
+    },
+  });
+  const permissionByCode = new Map(permissionRows.map((p) => [p.code, p.id]));
+
+  let tenant = await prisma.tenant.findFirst({
+    where: { email, deletedAt: null },
+  });
+  if (!tenant) {
+    tenant = await prisma.tenant.create({
+      data: {
+        industryId: industry.id,
+        businessName: 'Amoghnya Workspace Demo',
+        mobile,
+        email,
+        gstin: '36AABCA1234A1Z5',
+        status: EntityStatus.ACTIVE,
+      },
+    });
+  } else {
+    tenant = await prisma.tenant.update({
+      where: { id: tenant.id },
+      data: {
+        industryId: industry.id,
+        businessName: 'Amoghnya Workspace Demo',
+        status: EntityStatus.ACTIVE,
+      },
+    });
+  }
+
+  const freePlan = await prisma.plan.findFirst({ where: { code: 'FREE_TEST' } });
+  if (freePlan) {
+    const existingSub = await prisma.subscription.findFirst({
+      where: { tenantId: tenant.id },
+    });
+    if (!existingSub) {
+      await prisma.subscription.create({
+        data: {
+          tenantId: tenant.id,
+          planId: freePlan.id,
+          status: 'TRIAL',
+          startDate: new Date(),
+        },
+      });
+    }
+  }
+
+  let adminRole = await prisma.role.findFirst({
+    where: { tenantId: tenant.id, code: 'TENANT_ADMIN', deletedAt: null },
+  });
+  if (!adminRole) {
+    adminRole = await prisma.role.create({
+      data: {
+        tenantId: tenant.id,
+        name: 'Workspace Admin',
+        code: 'TENANT_ADMIN',
+        description: 'Administrator for Amoghnya Workspace Demo',
+        isSystem: true,
+        status: EntityStatus.ACTIVE,
+      },
+    });
+  }
+  for (const code of permissionByCode.keys()) {
+    const permissionId = permissionByCode.get(code);
+    if (!permissionId) continue;
+    await prisma.rolePermission.upsert({
+      where: { roleId_permissionId: { roleId: adminRole.id, permissionId } },
+      update: {},
+      create: { roleId: adminRole.id, permissionId },
+    });
+  }
+
+  const adminUser = await prisma.user.upsert({
+    where: { email },
+    update: {
+      tenantId: tenant.id,
+      mobile: '9876500006',
+      mpinHash,
+      passwordHash,
+      firstName: 'Workspace',
+      lastName: 'Admin',
+      userType: UserType.TENANT,
+      status: EntityStatus.ACTIVE,
+      deletedAt: null,
+    },
+    create: {
+      email,
+      mobile: '9876500006',
+      mpinHash,
+      passwordHash,
+      firstName: 'Workspace',
+      lastName: 'Admin',
+      tenantId: tenant.id,
+      userType: UserType.TENANT,
+      status: EntityStatus.ACTIVE,
+    },
+  });
+  await prisma.userRole.upsert({
+    where: { userId_roleId: { userId: adminUser.id, roleId: adminRole.id } },
+    update: {},
+    create: { userId: adminUser.id, roleId: adminRole.id },
+  });
+
+  const settings = await prisma.workspaceSettings.upsert({
+    where: { tenantId: tenant.id },
+    update: {
+      propertyName: 'HouseFirst',
+      slug: WORKSPACE_SLUG,
+      customDomain: WORKSPACE_DOMAIN,
+      tagline: 'Premium office spaces · SFT billing · GST invoices',
+      phone: '9876500006',
+      email,
+      address: 'HITEC City, Madhapur',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      pincode: '500081',
+      gstin: '36AABCA1234A1Z5',
+      primaryColor: '#1E3A5F',
+      accentColor: '#C9A227',
+    },
+    create: {
+      tenantId: tenant.id,
+      propertyName: 'HouseFirst',
+      slug: WORKSPACE_SLUG,
+      customDomain: WORKSPACE_DOMAIN,
+      tagline: 'Premium office spaces · SFT billing · GST invoices',
+      phone: '9876500006',
+      email,
+      address: 'HITEC City, Madhapur',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      pincode: '500081',
+      gstin: '36AABCA1234A1Z5',
+      primaryColor: '#1E3A5F',
+      accentColor: '#C9A227',
+    },
+  });
+
+  const buildingCount = await prisma.workspaceBuilding.count({
+    where: { tenantId: tenant.id, deletedAt: null },
+  });
+  if (buildingCount === 0) {
+    const building = await prisma.workspaceBuilding.create({
+      data: {
+        tenantId: tenant.id,
+        name: 'Tower A — Business Center',
+        address: 'Plot 42, HITEC City',
+        city: 'Hyderabad',
+        state: 'Telangana',
+        pincode: '500081',
+        floors: 5,
+        sortOrder: 1,
+      },
+    });
+
+    const unitSeeds = [
+      { unitNo: '101', floor: 1, type: 'CABIN' as const, sft: 120, rent: 45, status: 'OCCUPIED' as const },
+      { unitNo: '102', floor: 1, type: 'CABIN' as const, sft: 150, rent: 45, status: 'OCCUPIED' as const },
+      { unitNo: '103', floor: 1, type: 'DESK' as const, sft: 80, rent: 35, status: 'VACANT' as const },
+      { unitNo: '201', floor: 2, type: 'OPEN_SEAT' as const, sft: 200, rent: 30, status: 'OCCUPIED' as const },
+      { unitNo: '202', floor: 2, type: 'OPEN_SEAT' as const, sft: 180, rent: 30, status: 'VACANT' as const },
+      { unitNo: '301', floor: 3, type: 'MEETING_ROOM' as const, sft: 250, rent: 55, status: 'VACANT' as const },
+      { unitNo: '302', floor: 3, type: 'CABIN' as const, sft: 130, rent: 45, status: 'OCCUPIED' as const },
+      { unitNo: '401', floor: 4, type: 'CABIN' as const, sft: 160, rent: 48, status: 'VACANT' as const },
+      { unitNo: '402', floor: 4, type: 'DESK' as const, sft: 90, rent: 35, status: 'MAINTENANCE' as const },
+      { unitNo: '501', floor: 5, type: 'WAREHOUSE' as const, sft: 500, rent: 25, status: 'VACANT' as const },
+    ];
+
+    for (let i = 0; i < unitSeeds.length; i++) {
+      const u = unitSeeds[i];
+      await prisma.workspaceUnit.create({
+        data: {
+          tenantId: tenant.id,
+          buildingId: building.id,
+          unitNo: u.unitNo,
+          floor: u.floor,
+          unitType: u.type,
+          areaSft: u.sft,
+          status: u.status,
+          rentPerSft: u.rent,
+          maintenanceMode: 'PER_SFT',
+          maintenancePerSft: 5,
+          powerBillingMode: 'PER_UNIT',
+          powerUnitRate: 12,
+          meterNo: `MTR-${u.unitNo}`,
+          sortOrder: i + 1,
+        },
+      });
+    }
+  }
+
+  console.log(
+    `✅ Workspace demo: ${settings.customDomain} · login 9876500006 / MPIN ${mpin}`,
+  );
+
+  await seedWorkspaceLesseesAndLeases(tenant.id);
+}
+
+async function seedWorkspaceInvoices(tenantId: string) {
+  const existing = await prisma.workspaceInvoice.count({ where: { tenantId } });
+  if (existing > 0) return;
+
+  const billingMonth = new Date().toISOString().slice(0, 7);
+  const leases = await prisma.workspaceLease.findMany({
+    where: { tenantId, status: 'ACTIVE' },
+    include: { lessee: true, unit: { include: { building: true } } },
+    take: 2,
+  });
+  const settings = await prisma.workspaceSettings.findUnique({ where: { tenantId } });
+  if (!settings || leases.length === 0) return;
+
+  const [y, m] = billingMonth.split('-').map(Number);
+  const periodFrom = new Date(Date.UTC(y, m - 1, 1));
+  const periodTo = new Date(Date.UTC(y, m, 0));
+  const dueDay = Math.min(settings.invoiceDueDay, 28);
+  const dueDate = new Date(Date.UTC(y, m - 1, dueDay));
+
+  let n = 0;
+  for (const lease of leases) {
+    n += 1;
+    const sft = Number(lease.areaSft);
+    const rent = sft * Number(lease.rentPerSft);
+    const cam =
+      lease.maintenanceMode === 'LUMPSUM'
+        ? Number(lease.maintenanceLumpsum)
+        : sft * Number(lease.maintenancePerSft);
+    const subtotal = rent + cam;
+    const gst = subtotal * 0.18;
+    const cgst = gst / 2;
+    const total = subtotal + gst;
+    const lesseeName = lease.lessee.companyName || lease.lessee.name;
+
+    await prisma.workspaceInvoice.create({
+      data: {
+        tenantId,
+        invoiceNo: `${settings.invoicePrefix}-INV-${y}-${String(n).padStart(4, '0')}`,
+        leaseId: lease.id,
+        lesseeId: lease.lesseeId,
+        billingMonth,
+        periodFrom,
+        periodTo,
+        invoiceKind: lease.lessee.lesseeType,
+        status: n === 1 ? 'ISSUED' : 'OVERDUE',
+        dueDate: n === 2 ? new Date(Date.UTC(y, m - 2, dueDay)) : dueDate,
+        lessorName: settings.propertyName,
+        lessorGstin: settings.gstin,
+        lessorAddress: settings.address,
+        lessorState: settings.state,
+        lesseeName,
+        lesseeGstin: lease.lessee.gstin,
+        lesseePan: lease.lessee.pan,
+        lesseeAddress: lease.lessee.billingAddress,
+        lesseeState: lease.lessee.state,
+        lesseeMobile: lease.lessee.mobile,
+        placeOfSupply: lease.lessee.state ?? settings.state,
+        subtotal,
+        taxableAmount: subtotal,
+        cgstAmount: cgst,
+        sgstAmount: cgst,
+        igstAmount: 0,
+        total,
+        amountPaid: 0,
+        balanceDue: total,
+        unitNo: lease.unit.unitNo,
+        buildingName: lease.unit.building.name,
+        issuedAt: new Date(),
+        lines: {
+          create: [
+            {
+              lineType: 'RENT',
+              description: `Office rent — Unit ${lease.unit.unitNo}`,
+              sacCode: '997212',
+              quantity: sft,
+              unitLabel: 'SFT',
+              unitPrice: Number(lease.rentPerSft),
+              gstPercent: 18,
+              taxable: rent,
+              cgst: rent * 0.09,
+              sgst: rent * 0.09,
+              lineTotal: rent * 1.18,
+            },
+            {
+              lineType: 'MAINTENANCE',
+              description: `CAM — Unit ${lease.unit.unitNo}`,
+              sacCode: '997212',
+              quantity: lease.maintenanceMode === 'LUMPSUM' ? 1 : sft,
+              unitLabel: lease.maintenanceMode === 'LUMPSUM' ? 'LUMP' : 'SFT',
+              unitPrice:
+                lease.maintenanceMode === 'LUMPSUM'
+                  ? cam
+                  : Number(lease.maintenancePerSft),
+              gstPercent: 18,
+              taxable: cam,
+              cgst: cam * 0.09,
+              sgst: cam * 0.09,
+              lineTotal: cam * 1.18,
+            },
+          ],
+        },
+      },
+    });
+  }
+  console.log('✅ Workspace demo invoices seeded');
+}
+
+async function seedWorkspaceLesseesAndLeases(tenantId: string) {
+  const existing = await prisma.workspaceLessee.count({
+    where: { tenantId, deletedAt: null },
+  });
+  if (existing > 0) return;
+
+  const units = await prisma.workspaceUnit.findMany({
+    where: { tenantId, deletedAt: null },
+    include: { building: true },
+    orderBy: { unitNo: 'asc' },
+  });
+  if (units.length === 0) return;
+
+  const b2b = await prisma.workspaceLessee.create({
+    data: {
+      tenantId,
+      lesseeType: 'B2B',
+      name: 'TechNova Solutions Pvt Ltd',
+      companyName: 'TechNova Solutions Pvt Ltd',
+      contactPerson: 'Rajesh Kumar',
+      mobile: '9876510101',
+      email: 'accounts@technova.demo',
+      gstin: '36AABCT1234B1Z8',
+      pan: 'AABCT1234B',
+      billingAddress: 'Mindspace, HITEC City',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      pincode: '500081',
+    },
+  });
+
+  const b2c = await prisma.workspaceLessee.create({
+    data: {
+      tenantId,
+      lesseeType: 'B2C',
+      name: 'Priya Sharma',
+      mobile: '9876510102',
+      email: 'priya.sharma@demo.com',
+      billingAddress: 'Jubilee Hills',
+      city: 'Hyderabad',
+      state: 'Telangana',
+    },
+  });
+
+  const occupied = units.filter((u) => u.status === 'OCCUPIED');
+  const startDate = new Date('2025-04-01');
+  const endDate = new Date('2026-03-31');
+
+  for (let i = 0; i < Math.min(occupied.length, 2); i++) {
+    const unit = occupied[i];
+    const lessee = i === 0 ? b2b : b2c;
+    await prisma.workspaceLease.create({
+      data: {
+        tenantId,
+        leaseNo: `WL-${String(i + 1).padStart(4, '0')}`,
+        lesseeId: lessee.id,
+        unitId: unit.id,
+        status: 'ACTIVE',
+        startDate,
+        endDate,
+        areaSft: unit.areaSft,
+        rentPerSft: unit.rentPerSft,
+        maintenanceMode: unit.maintenanceMode,
+        maintenancePerSft: unit.maintenancePerSft,
+        maintenanceLumpsum: unit.maintenanceLumpsum,
+        powerBillingMode: unit.powerBillingMode,
+        powerUnitRate: unit.powerUnitRate,
+        powerMonthlyFlat: unit.powerMonthlyFlat,
+        securityDeposit: 50000,
+        escalationPct: 5,
+        activatedAt: startDate,
+        termsHtml: '<p>Demo active lease — edit terms in admin.</p>',
+      },
+    });
+  }
+
+  const vacant = units.find((u) => u.status === 'VACANT');
+  if (vacant) {
+    await prisma.workspaceLease.create({
+      data: {
+        tenantId,
+        leaseNo: 'WL-0003',
+        lesseeId: b2b.id,
+        unitId: vacant.id,
+        status: 'DRAFT',
+        startDate: new Date('2026-04-01'),
+        endDate: new Date('2027-03-31'),
+        areaSft: vacant.areaSft,
+        rentPerSft: vacant.rentPerSft,
+        maintenanceMode: vacant.maintenanceMode,
+        maintenancePerSft: vacant.maintenancePerSft,
+        maintenanceLumpsum: vacant.maintenanceLumpsum,
+        powerBillingMode: vacant.powerBillingMode,
+        powerUnitRate: vacant.powerUnitRate,
+        powerMonthlyFlat: vacant.powerMonthlyFlat,
+        securityDeposit: 75000,
+        termsHtml: '<p>Draft lease pending signature.</p>',
+      },
+    });
+    await prisma.workspaceUnit.update({
+      where: { id: vacant.id },
+      data: { status: 'RESERVED' },
+    });
+  }
+
+  console.log('✅ Workspace demo lessees & leases seeded');
+  await seedWorkspaceInvoices(tenantId);
+}
+
+/** Demo cafe / office canteen — token billing + KOT */
+export async function seedCafeDemo() {
+  const industry = await prisma.industry.findFirst({
+    where: { code: 'CAFE_OFFICE', deletedAt: null },
+  });
+  if (!industry) return;
+
+  /** Do not re-home identity users that belong to another tenant (e.g. manufacturing). */
+  async function linkCafeDemoUser(args: {
+    tenantId: string;
+    mobile: string;
+    email: string;
+    mpinHash: string;
+    passwordHash: string;
+    firstName: string;
+    lastName: string;
+  }) {
+    const existing = await prisma.user.findUnique({ where: { mobile: args.mobile } });
+    if (existing?.tenantId && existing.tenantId !== args.tenantId) {
+      console.warn(
+        `⚠️ Cafe demo skipped mobile ${args.mobile}: already linked to another business. ` +
+          `Cafe seed only updates users on this cafe tenant. Same person can still be a customer/party elsewhere (not the same login row).`,
+      );
+      return existing;
+    }
+    return prisma.user.upsert({
+      where: { mobile: args.mobile },
+      update: {
+        mpinHash: args.mpinHash,
+        tenantId: args.tenantId,
+        userType: UserType.TENANT,
+        status: EntityStatus.ACTIVE,
+      },
+      create: {
+        mobile: args.mobile,
+        email: args.email,
+        mpinHash: args.mpinHash,
+        passwordHash: args.passwordHash,
+        firstName: args.firstName,
+        lastName: args.lastName,
+        userType: UserType.TENANT,
+        tenantId: args.tenantId,
+        status: EntityStatus.ACTIVE,
+      },
+    });
+  }
+
+  const CAFE_DEMO_MPIN = '1234';
+
+  const email = 'demo.cafe@gumasta.demo';
+  const mobile = '9100100007';
+  const mpin = CAFE_DEMO_MPIN;
+  const passwordHash = await bcrypt.hash('Demo@123', 12);
+  const mpinHash = await bcrypt.hash(mpin, 12);
+
+  const permissionRows = await prisma.permission.findMany({
+    where: {
+      code: {
+        in: [
+          'cafe.read',
+          'cafe.manage',
+          'cafe.billing',
+          'cafe.passes',
+          'cafe.inventory',
+          'cafe.staff',
+          'cafe.cash.read',
+          'cafe.cash.shift',
+          'cafe.cash.manage',
+          'cafe.cash.approve',
+          'cafe.expense.read',
+          'cafe.expense.manage',
+          'cafe.expense.approve',
+          'cafe.purchase.read',
+          'cafe.purchase.create',
+          'cafe.purchase.approve',
+          'cafe.purchase.receive',
+          'tenant.read',
+          'tenant.update',
+          'identity.user.create',
+          'identity.user.read',
+          'accounting.gstr1.read',
+          'accounting.ca.manage',
+        ],
+      },
+    },
+  });
+  const permissionByCode = new Map(permissionRows.map((p) => [p.code, p.id]));
+
+  let tenant = await prisma.tenant.findFirst({
+    where: { email, deletedAt: null },
+  });
+  if (!tenant) {
+    tenant = await prisma.tenant.create({
+      data: {
+        industryId: industry.id,
+        businessName: 'Amoghnya Office Cafe',
+        mobile,
+        email,
+        status: EntityStatus.ACTIVE,
+      },
+    });
+  } else {
+    tenant = await prisma.tenant.update({
+      where: { id: tenant.id },
+      data: { industryId: industry.id, businessName: 'Amoghnya Office Cafe' },
+    });
+  }
+
+  const freePlan = await prisma.plan.findFirst({ where: { code: 'FREE_TEST' } });
+  if (freePlan) {
+    const existingSub = await prisma.subscription.findFirst({ where: { tenantId: tenant.id } });
+    if (!existingSub) {
+      await prisma.subscription.create({
+        data: {
+          tenantId: tenant.id,
+          planId: freePlan.id,
+          status: 'ACTIVE',
+          startDate: new Date(),
+        },
+      });
+    }
+  }
+
+  let adminRole = await prisma.role.findFirst({
+    where: { tenantId: tenant.id, code: 'TENANT_ADMIN', deletedAt: null },
+  });
+  if (!adminRole) {
+    adminRole = await prisma.role.create({
+      data: { tenantId: tenant.id, name: 'Admin', code: 'TENANT_ADMIN', isSystem: true },
+    });
+  }
+  for (const [, permissionId] of permissionByCode) {
+    await prisma.rolePermission.upsert({
+      where: { roleId_permissionId: { roleId: adminRole.id, permissionId } },
+      update: {},
+      create: { roleId: adminRole.id, permissionId },
+    });
+  }
+
+  const adminUser = await linkCafeDemoUser({
+    tenantId: tenant.id,
+    mobile,
+    email,
+    mpinHash,
+    passwordHash,
+    firstName: 'Cafe',
+    lastName: 'Admin',
+  });
+  await prisma.userRole.upsert({
+    where: { userId_roleId: { userId: adminUser.id, roleId: adminRole.id } },
+    update: {},
+    create: { userId: adminUser.id, roleId: adminRole.id },
+  });
+
+  const settings = await prisma.cafeSettings.upsert({
+    where: { tenantId: tenant.id },
+    update: {
+      cafeName: 'Amoghnya Office Cafe',
+      slug: 'officecafe',
+      customDomain: 'cafe.amoghnya.in',
+      tagline: 'Token billing · KOT · Meal passes',
+      phone: mobile,
+      email,
+      primaryColor: '#B45309',
+      accentColor: '#F59E0B',
+      billingMode: 'TOKEN',
+      autoKotOnOrder: true,
+      passOtpRequired: true,
+      openTime: '08:00',
+      closeTime: '20:00',
+    },
+    create: {
+      tenantId: tenant.id,
+      cafeName: 'Amoghnya Office Cafe',
+      slug: 'officecafe',
+      customDomain: 'cafe.amoghnya.in',
+      tagline: 'Token billing · KOT · Meal passes',
+      phone: mobile,
+      email,
+      primaryColor: '#B45309',
+      accentColor: '#F59E0B',
+      billingMode: 'TOKEN',
+      autoKotOnOrder: true,
+      passOtpRequired: true,
+      openTime: '08:00',
+      closeTime: '20:00',
+    },
+  });
+
+  const catCount = await prisma.cafeMenuCategory.count({ where: { tenantId: tenant.id } });
+  if (catCount === 0) {
+    const breakfast = await prisma.cafeMenuCategory.create({
+      data: { tenantId: tenant.id, name: 'Breakfast', slug: 'breakfast', mealSlot: 'BREAKFAST', sortOrder: 1 },
+    });
+    const lunch = await prisma.cafeMenuCategory.create({
+      data: { tenantId: tenant.id, name: 'Lunch', slug: 'lunch', mealSlot: 'LUNCH', sortOrder: 2 },
+    });
+    const snacks = await prisma.cafeMenuCategory.create({
+      data: { tenantId: tenant.id, name: 'Snacks', slug: 'snacks', mealSlot: 'SNACK', sortOrder: 3 },
+    });
+    const bev = await prisma.cafeMenuCategory.create({
+      data: { tenantId: tenant.id, name: 'Beverages', slug: 'beverages', mealSlot: 'ANY', sortOrder: 4 },
+    });
+
+    const menuItems = [
+      { cat: breakfast.id, name: 'Idli (2pc)', price: 40, isVeg: true },
+      { cat: breakfast.id, name: 'Masala Dosa', price: 60, isVeg: true },
+      { cat: breakfast.id, name: 'Poha', price: 35, isVeg: true },
+      { cat: lunch.id, name: 'Veg Thali', price: 120, isVeg: true },
+      { cat: lunch.id, name: 'Chicken Biryani', price: 150, isVeg: false, station: 'KITCHEN' },
+      { cat: lunch.id, name: 'Dal Rice', price: 80, isVeg: true },
+      { cat: snacks.id, name: 'Samosa (2pc)', price: 30, isVeg: true },
+      { cat: snacks.id, name: 'Veg Puff', price: 25, isVeg: true },
+      { cat: bev.id, name: 'Filter Coffee', price: 25, isVeg: true, station: 'BEVERAGE' },
+      { cat: bev.id, name: 'Masala Chai', price: 15, isVeg: true, station: 'BEVERAGE' },
+    ];
+    for (let i = 0; i < menuItems.length; i++) {
+      const m = menuItems[i];
+      await prisma.cafeMenuItem.create({
+        data: {
+          tenantId: tenant.id,
+          categoryId: m.cat,
+          name: m.name,
+          slug: m.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          price: m.price,
+          isVeg: m.isVeg,
+          kotStation: m.station ?? 'KITCHEN',
+          sortOrder: i + 1,
+        },
+      });
+    }
+
+    await prisma.cafePassPlan.createMany({
+      data: [
+        {
+          tenantId: tenant.id,
+          name: 'Lunch Pass',
+          planType: 'LUNCH_ONLY',
+          ruleMode: 'ONE_PER_CATEGORY',
+          priceMonthly: 2500,
+          rulesJson: { categories: ['LUNCH'], itemsPerDay: 1 },
+        },
+        {
+          tenantId: tenant.id,
+          name: 'Breakfast + Lunch',
+          planType: 'BREAKFAST_LUNCH',
+          ruleMode: 'ONE_PER_CATEGORY',
+          priceMonthly: 3500,
+          rulesJson: { categories: ['BREAKFAST', 'LUNCH'], itemsPerDay: 1 },
+        },
+        {
+          tenantId: tenant.id,
+          name: 'Full Day Pass',
+          planType: 'FULL_DAY',
+          ruleMode: 'ONE_PER_CATEGORY',
+          priceMonthly: 4500,
+          rulesJson: { categories: ['BREAKFAST', 'LUNCH', 'SNACK'], itemsPerDay: 1 },
+        },
+      ],
+    });
+
+    await prisma.cafeTvSlide.createMany({
+      data: [
+        { tenantId: tenant.id, title: 'Today Special — Veg Thali ₹120', sortOrder: 1 },
+        { tenantId: tenant.id, title: 'Meal passes available — ask counter', sortOrder: 2 },
+      ],
+    });
+
+    await prisma.cafeTable.createMany({
+      data: [
+        { tenantId: tenant.id, tableNo: 'T1', seats: 4, zone: 'Indoor' },
+        { tenantId: tenant.id, tableNo: 'T2', seats: 4, zone: 'Indoor' },
+        { tenantId: tenant.id, tableNo: 'T3', seats: 6, zone: 'Outdoor' },
+      ],
+    });
+  }
+
+  async function upsertCafeDemoCustomer(
+    tenantId: string,
+    opts: {
+    mobile: string;
+    name: string;
+    companyName?: string;
+    creditLimit?: number;
+    creditUsed?: number;
+    passPlanType?: 'LUNCH_ONLY' | 'BREAKFAST_LUNCH' | 'FULL_DAY';
+    dailyOtp?: string;
+  }) {
+    let customer = await prisma.cafeCustomer.findFirst({
+      where: { tenantId, mobile: opts.mobile },
+    });
+    if (!customer) {
+      customer = await prisma.cafeCustomer.create({
+        data: {
+          tenantId,
+          name: opts.name,
+          mobile: opts.mobile,
+          companyName: opts.companyName ?? 'Amoghnya',
+          creditLimit: opts.creditLimit ?? 0,
+          creditUsed: opts.creditUsed ?? 0,
+        },
+      });
+    } else {
+      customer = await prisma.cafeCustomer.update({
+        where: { id: customer.id },
+        data: {
+          name: opts.name,
+          companyName: opts.companyName ?? customer.companyName,
+          creditLimit: opts.creditLimit ?? customer.creditLimit,
+          creditUsed: opts.creditUsed ?? customer.creditUsed,
+          isActive: true,
+        },
+      });
+    }
+
+    if (opts.passPlanType) {
+      const plan = await prisma.cafePassPlan.findFirst({
+        where: { tenantId, planType: opts.passPlanType },
+      });
+      if (plan) {
+        const existingPass = await prisma.cafeCustomerPass.findFirst({
+          where: { tenantId, customerId: customer.id, planId: plan.id },
+        });
+        const validFrom = new Date();
+        validFrom.setDate(1);
+        const validTo = new Date(validFrom);
+        validTo.setMonth(validTo.getMonth() + 2);
+        const otp = opts.dailyOtp ?? '123456';
+        if (!existingPass) {
+          await prisma.cafeCustomerPass.create({
+            data: {
+              tenantId,
+              customerId: customer.id,
+              planId: plan.id,
+              validFrom,
+              validTo,
+              dailyOtp: otp,
+              otpExpiresAt: new Date(Date.now() + 86400000 * 30),
+              isActive: true,
+            },
+          });
+        } else {
+          await prisma.cafeCustomerPass.update({
+            where: { id: existingPass.id },
+            data: {
+              validFrom,
+              validTo,
+              dailyOtp: otp,
+              otpExpiresAt: new Date(Date.now() + 86400000 * 30),
+              isActive: true,
+            },
+          });
+        }
+      }
+    }
+
+    return customer;
+  }
+
+  const cafeTenantId = tenant.id;
+
+  await upsertCafeDemoCustomer(cafeTenantId, {
+    mobile: '9876500007',
+    name: 'Demo Employee',
+    companyName: 'Amoghnya',
+    creditLimit: 10000,
+    passPlanType: 'LUNCH_ONLY',
+    dailyOtp: '123456',
+  });
+
+  /** Counter demo — meal pass */
+  await upsertCafeDemoCustomer(cafeTenantId, {
+    mobile: '9502337776',
+    name: 'Meal Pass Demo',
+    companyName: 'Amoghnya',
+    creditLimit: 0,
+    passPlanType: 'BREAKFAST_LUNCH',
+    dailyOtp: '123456',
+  });
+
+  /** Counter demo — credit billing */
+  await upsertCafeDemoCustomer(cafeTenantId, {
+    mobile: '9502337777',
+    name: 'Credit Demo',
+    companyName: 'Amoghnya Technologies',
+    creditLimit: 50000,
+    creditUsed: 0,
+  });
+
+  await prisma.cafeSettings.update({
+    where: { tenantId: tenant.id },
+    data: { useTables: true, billingMode: 'BOTH', autoPrintBill: true, deliveryEnabled: true },
+  });
+
+  const locCount = await prisma.cafeDeliveryLocation.count({ where: { tenantId: tenant.id } });
+  if (locCount === 0) {
+    await prisma.cafeDeliveryLocation.createMany({
+      data: [
+        { tenantId: tenant.id, name: 'HR Desk', building: 'Block A', floor: '2F', sortOrder: 1 },
+        { tenantId: tenant.id, name: 'Engineering Pod', building: 'Block A', floor: '3F', sortOrder: 2 },
+        { tenantId: tenant.id, name: 'Reception', building: 'Block B', floor: 'GF', sortOrder: 3 },
+        { tenantId: tenant.id, name: 'Finance', building: 'Block B', floor: '4F', sortOrder: 4 },
+      ],
+    });
+  }
+
+  const breakfast = await prisma.cafeMenuCategory.findFirst({
+    where: { tenantId: tenant.id, slug: 'breakfast' },
+  });
+  if (breakfast) {
+    const staples = [
+      { name: 'Idli (2pc)', price: 40 },
+      { name: 'Poori (2pc)', price: 40 },
+      { name: 'Plain Dosa', price: 40 },
+      { name: 'Masala Dosa', price: 60 },
+      { name: 'Poha', price: 35 },
+    ];
+    for (let i = 0; i < staples.length; i++) {
+      const m = staples[i];
+      const slug = m.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      await prisma.cafeMenuItem.upsert({
+        where: { tenantId_slug: { tenantId: tenant.id, slug } },
+        create: {
+          tenantId: tenant.id,
+          categoryId: breakfast.id,
+          name: m.name,
+          slug,
+          price: m.price,
+          isVeg: true,
+          kotStation: 'KITCHEN',
+          sortOrder: i + 1,
+          passEligible: true,
+        },
+        update: {
+          name: m.name,
+          price: m.price,
+          categoryId: breakfast.id,
+          isActive: true,
+          deletedAt: null,
+        },
+      });
+    }
+  }
+
+  const passItemTags: Record<string, { passGroup?: string; mealSize?: string }> = {
+    'Idli (2pc)': { passGroup: 'breakfast-plate' },
+    'Poori (2pc)': { passGroup: 'breakfast-plate' },
+    'Plain Dosa': { passGroup: 'breakfast-plate' },
+    'Masala Dosa': { passGroup: 'breakfast-plate' },
+    'Poha': { passGroup: 'breakfast-plate' },
+    'Veg Thali': { mealSize: 'FULL' },
+    'Dal Rice': { mealSize: 'MINI' },
+    'Filter Coffee': { passGroup: 'hot-drinks' },
+    'Masala Chai': { passGroup: 'hot-drinks' },
+  };
+  for (const [name, tags] of Object.entries(passItemTags)) {
+    await prisma.cafeMenuItem.updateMany({
+      where: { tenantId: tenant.id, name },
+      data: tags,
+    });
+  }
+
+  const demoEntitlements = {
+    LUNCH_ONLY: {
+      entitlements: [
+        {
+          key: 'lunch-mini',
+          label: 'Lunch — Mini meal',
+          mealSlot: 'LUNCH',
+          mealSize: 'MINI',
+          qtyPerDay: 1,
+          pickMode: 'ANY_IN_SLOT',
+        },
+        {
+          key: 'lunch-full',
+          label: 'Lunch — Full meal',
+          mealSlot: 'LUNCH',
+          mealSize: 'FULL',
+          qtyPerDay: 1,
+          pickMode: 'ANY_IN_SLOT',
+        },
+        {
+          key: 'hot-drinks',
+          label: 'Tea / Coffee',
+          pickMode: 'ONE_FROM_GROUP',
+          passGroup: 'hot-drinks',
+          qtyPerDay: 2,
+        },
+      ],
+    },
+    BREAKFAST_LUNCH: {
+      entitlements: [
+        {
+          key: 'breakfast',
+          label: 'Breakfast — 1 plate',
+          pickMode: 'ONE_FROM_GROUP',
+          passGroup: 'breakfast-plate',
+          qtyPerDay: 1,
+        },
+        {
+          key: 'lunch-mini',
+          label: 'Lunch — Mini meal',
+          mealSlot: 'LUNCH',
+          mealSize: 'MINI',
+          qtyPerDay: 1,
+          pickMode: 'ANY_IN_SLOT',
+        },
+        {
+          key: 'hot-drinks',
+          label: 'Tea / Coffee',
+          pickMode: 'ONE_FROM_GROUP',
+          passGroup: 'hot-drinks',
+          qtyPerDay: 2,
+        },
+      ],
+    },
+    FULL_DAY: {
+      entitlements: [
+        {
+          key: 'breakfast',
+          label: 'Breakfast — 1 plate',
+          pickMode: 'ONE_FROM_GROUP',
+          passGroup: 'breakfast-plate',
+          qtyPerDay: 1,
+        },
+        {
+          key: 'lunch-full',
+          label: 'Lunch — Full meal',
+          mealSlot: 'LUNCH',
+          mealSize: 'FULL',
+          qtyPerDay: 1,
+          pickMode: 'ANY_IN_SLOT',
+        },
+        {
+          key: 'hot-drinks',
+          label: 'Tea / Coffee',
+          pickMode: 'ONE_FROM_GROUP',
+          passGroup: 'hot-drinks',
+          qtyPerDay: 2,
+        },
+      ],
+    },
+  };
+
+  for (const [planType, rules] of Object.entries(demoEntitlements)) {
+    await prisma.cafePassPlan.updateMany({
+      where: { tenantId: tenant.id, planType: planType as 'LUNCH_ONLY' | 'BREAKFAST_LUNCH' | 'FULL_DAY' },
+      data: { rulesJson: rules },
+    });
+  }
+
+  const cafeRoleDefs: Record<string, { name: string; perms: string[] }> = {
+    CAFE_MANAGER: {
+      name: 'Cafe Manager',
+      perms: [
+        'cafe.read',
+        'cafe.manage',
+        'cafe.billing',
+        'cafe.passes',
+        'cafe.inventory',
+        'cafe.staff',
+        'cafe.purchase.read',
+        'cafe.purchase.create',
+        'cafe.purchase.approve',
+        'cafe.purchase.receive',
+        'cafe.cash.read',
+        'cafe.cash.shift',
+        'cafe.cash.manage',
+        'cafe.cash.approve',
+        'cafe.expense.read',
+        'cafe.expense.manage',
+        'cafe.expense.approve',
+        'tenant.read',
+        'identity.user.create',
+        'identity.user.read',
+        'accounting.gstr1.read',
+        'accounting.ca.manage',
+      ],
+    },
+    CAFE_COUNTER: {
+      name: 'Counter Staff',
+      perms: ['cafe.read', 'cafe.billing', 'cafe.passes', 'cafe.cash.shift', 'cafe.cash.read'],
+    },
+    CAFE_KITCHEN: {
+      name: 'Kitchen Staff',
+      perms: ['cafe.read', 'cafe.inventory.consume'],
+    },
+  };
+
+  const roleIdByCode = new Map<string, string>();
+  for (const [code, def] of Object.entries(cafeRoleDefs)) {
+    let role = await prisma.role.findFirst({
+      where: { tenantId: tenant.id, code, deletedAt: null },
+    });
+    if (!role) {
+      role = await prisma.role.create({
+        data: { tenantId: tenant.id, code, name: def.name, isSystem: true },
+      });
+    }
+    roleIdByCode.set(code, role.id);
+    for (const permCode of def.perms) {
+      const pid = permissionByCode.get(permCode);
+      if (!pid) continue;
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId: role.id, permissionId: pid } },
+        update: {},
+        create: { roleId: role.id, permissionId: pid },
+      });
+    }
+  }
+
+  const managerMobile = '9100100010';
+  const managerMpin = CAFE_DEMO_MPIN;
+  const managerMpinHash = await bcrypt.hash(managerMpin, 12);
+  const managerUser = await linkCafeDemoUser({
+    tenantId: tenant.id,
+    mobile: managerMobile,
+    email: 'manager@officecafe.demo',
+    mpinHash: managerMpinHash,
+    passwordHash,
+    firstName: 'Cafe',
+    lastName: 'Manager',
+  });
+  const managerRoleId = roleIdByCode.get('CAFE_MANAGER');
+  if (managerRoleId) {
+    await prisma.userRole.upsert({
+      where: { userId_roleId: { userId: managerUser.id, roleId: managerRoleId } },
+      update: {},
+      create: { userId: managerUser.id, roleId: managerRoleId },
+    });
+  }
+
+  const demoStaff = [
+    {
+      mobile: managerMobile,
+      email: 'manager@officecafe.demo',
+      firstName: 'Cafe',
+      lastName: 'Manager',
+      mpin: managerMpin,
+      roleCode: 'CAFE_MANAGER',
+    },
+    {
+      mobile: '9100100008',
+      email: 'counter@officecafe.demo',
+      firstName: 'Counter',
+      lastName: 'Staff',
+      mpin: CAFE_DEMO_MPIN,
+      roleCode: 'CAFE_COUNTER',
+    },
+    {
+      mobile: '9100100009',
+      email: 'kitchen@officecafe.demo',
+      firstName: 'Kitchen',
+      lastName: 'Staff',
+      mpin: CAFE_DEMO_MPIN,
+      roleCode: 'CAFE_KITCHEN',
+    },
+  ];
+  for (const s of demoStaff) {
+    const mpinHashStaff = await bcrypt.hash(s.mpin, 12);
+    const user = await linkCafeDemoUser({
+      tenantId: tenant.id,
+      mobile: s.mobile,
+      email: s.email,
+      mpinHash: mpinHashStaff,
+      passwordHash,
+      firstName: s.firstName,
+      lastName: s.lastName,
+    });
+    if (user.tenantId !== tenant.id) continue;
+    const roleId = roleIdByCode.get(s.roleCode);
+    if (roleId) {
+      await prisma.userRole.upsert({
+        where: { userId_roleId: { userId: user.id, roleId } },
+        update: {},
+        create: { userId: user.id, roleId },
+      });
+    }
+  }
+
+  try {
+  for (const s of demoStaff) {
+    const existingStaff = await prisma.cafeStaff.findFirst({
+      where: { tenantId: tenant.id, mobile: s.mobile },
+    });
+    if (!existingStaff) {
+      await prisma.cafeStaff.create({
+        data: {
+          tenantId: tenant.id,
+          name: `${s.firstName} ${s.lastName}`,
+          mobile: s.mobile,
+          role: s.roleCode.replace('CAFE_', ''),
+          wageType: s.roleCode === 'CAFE_KITCHEN' ? 'DAILY' : 'MONTHLY',
+          baseSalary: s.roleCode === 'CAFE_COUNTER' ? 12000 : 18000,
+          dailyWage: s.roleCode === 'CAFE_KITCHEN' ? 600 : null,
+        },
+      });
+    } else {
+      await prisma.cafeStaff.update({
+        where: { id: existingStaff.id },
+        data: {
+          wageType: s.roleCode === 'CAFE_KITCHEN' ? 'DAILY' : 'MONTHLY',
+          baseSalary: s.roleCode === 'CAFE_COUNTER' ? 12000 : 18000,
+          dailyWage: s.roleCode === 'CAFE_KITCHEN' ? 600 : null,
+        },
+      });
+    }
+  }
+
+  const helperStaff = await prisma.cafeStaff.findFirst({
+    where: { tenantId: tenant.id, name: 'Helper — Daily' },
+  });
+  if (!helperStaff) {
+    await prisma.cafeStaff.create({
+      data: {
+        tenantId: tenant.id,
+        name: 'Helper — Daily',
+        role: 'HELPER',
+        wageType: 'DAILY',
+        dailyWage: 450,
+      },
+    });
+  }
+  } catch (e) {
+    console.warn('⚠️ Cafe staff seed skipped (run npx prisma db push):', (e as Error).message);
+  }
+
+  const matCount = await prisma.cafeRawMaterial.count({ where: { tenantId: tenant.id } });
+  if (matCount === 0) {
+    const materials = [
+      { name: 'Rice', unit: 'kg', reorderLevel: 10, openingStock: 50 },
+      { name: 'Urad Dal', unit: 'kg', reorderLevel: 5, openingStock: 8 },
+      { name: 'Tea Powder', unit: 'kg', reorderLevel: 2, openingStock: 3 },
+      { name: 'Milk', unit: 'ltr', reorderLevel: 20, openingStock: 40 },
+      { name: 'Cooking Oil', unit: 'ltr', reorderLevel: 5, openingStock: 12 },
+    ];
+    for (const m of materials) {
+      const material = await prisma.cafeRawMaterial.create({
+        data: {
+          tenantId: tenant.id,
+          name: m.name,
+          unit: m.unit,
+          reorderLevel: m.reorderLevel,
+          currentStock: m.openingStock,
+        },
+      });
+      await prisma.cafeStockMovement.create({
+        data: {
+          tenantId: tenant.id,
+          materialId: material.id,
+          movementType: 'OPENING',
+          quantity: m.openingStock,
+          movementDate: new Date(),
+          notes: 'Seed opening stock',
+        },
+      });
+    }
+  }
+
+  console.log(
+    `✅ Cafe demo: ${settings.slug} · owner ${mobile}/${mpin} · manager ${managerMobile}/${managerMpin} · counter 9100100008/${CAFE_DEMO_MPIN} · kitchen 9100100009/${CAFE_DEMO_MPIN}`,
+  );
+}
+
+if (require.main === module) {
+  main()
+    .catch((e) => {
+      console.error('❌ Seed failed:', e);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}

@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd apps/api && pnpm dev"],
+      "port": 3000
+    },
+    {
+      "name": "web-nishcrafts",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd apps/web && NEXT_PUBLIC_STORE_SLUG=nishcrafts pnpm dev"],
+      "port": 3100
+    }
+  ]
+}

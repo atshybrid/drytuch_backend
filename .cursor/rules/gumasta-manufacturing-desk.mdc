@@ -1,0 +1,27 @@
+---
+description: Manufacturing branch desk, fleet, mobile + API
+globs: apps/mobile/**/manufacturing/**,apps/api/**/manufacturing/**,apps/web/**/manufacturing/**,packages/mobile-api/**/manufacturing*
+alwaysApply: false
+---
+
+# Manufacturing desk
+
+## API
+
+- Mobile **always** uses platform host `api.gumasta.amoghnya.in` in release; tenant chosen at login.
+- Web on custom domain uses same-origin `/api`; platform UI uses `NEXT_PUBLIC_API_URL` per web config.
+
+## Branch isolation
+
+- Mobile: `useBranch()` / `branch.id` on every branch-scoped call — never trust branch name alone.
+- Permissions: backend authoritative; UI hides by permission only.
+
+## Fleet odometer (mobile)
+
+- In-app camera: `react-native-vision-camera` + on-device ML Kit, then manager picks km, then save API.
+- No auto-save without user confirm; no auto-capture before meter is framed.
+- Do not mount `expo-camera` `CameraView` on odometer screen (Hermes crash on this stack).
+
+## Finance / ledger
+
+- Respect plant vs trade nav flags and `manufacture.*` permissions when touching web nav or desk modules.

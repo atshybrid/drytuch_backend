@@ -11,9 +11,12 @@ import {
   PartnerRole,
   Prisma,
   RegistrationType,
+  SupplierType,
 } from '@gumasta/database';
 import { TenantContext } from '@gumasta/types';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { parseLinkedLegalEntityId } from './manufacturing-org-internal-customer.util';
+import { allocateUniqueEntityCode } from './mfg-entity-code.util';
 import { GstinLookupService } from '../partner/business-partner/gstin-lookup.service';
 import {
   CreateMfgPartnerDto,
@@ -37,6 +40,8 @@ type PartnerRow = {
   gstin: string | null;
   pan: string | null;
   registrationType: RegistrationType;
+  supplierType: SupplierType | null;
+  stateCode: string | null;
   businessType: BusinessType;
   creditLimit: Prisma.Decimal;
   currentOutstanding: Prisma.Decimal;
@@ -72,12 +77,21 @@ export class ManufacturingPartnerService {
       search?: string;
       overCredit?: boolean;
       activeOnly?: boolean;
+      groupInternal?: boolean;
     },
   ) {
     const and: Prisma.BusinessPartnerWhereInput[] = [];
 
     if (opts.activeOnly !== false) {
       and.push({ isActive: true });
+    }
+
+    if (opts.groupInternal) {
+      and.push({
+        roles: {
+          some: { role: { in: [PartnerRole.CUSTOMER, PartnerRole.CUSTOMER_VENDOR] } },
+        },
+      });
     }
 
     if (opts.group === 'suppliers') {
@@ -94,8 +108,24 @@ export class ManufacturingPartnerService {
           { roles: { some: { role: PartnerRole.CUSTOMER_VENDOR } } },
         ],
       });
-    } else if (opts.kind && opts.kind !== 'all') {
+    }
+
+    if (opts.kind && opts.kind !== 'all') {
       and.push(this.kindWhere(opts.kind));
+    }
+
+    if (opts.search?.trim()) {
+      const q = opts.search.trim();
+      and.push({
+        OR: [
+          { displayName: { contains: q, mode: 'insensitive' } },
+          { legalName: { contains: q, mode: 'insensitive' } },
+          { mobile: { contains: q } },
+          { gstin: { contains: q, mode: 'insensitive' } },
+          { pan: { contains: q, mode: 'insensitive' } },
+          { code: { contains: q, mode: 'insensitive' } },
+        ],
+      });
     }
 
     const where: Prisma.BusinessPartnerWhereInput = {
@@ -103,17 +133,6 @@ export class ManufacturingPartnerService {
       deletedAt: null,
       ...(and.length ? { AND: and } : {}),
     };
-
-    if (opts.search?.trim()) {
-      const q = opts.search.trim();
-      where.OR = [
-        { displayName: { contains: q, mode: 'insensitive' } },
-        { legalName: { contains: q, mode: 'insensitive' } },
-        { mobile: { contains: q } },
-        { gstin: { contains: q, mode: 'insensitive' } },
-        { code: { contains: q, mode: 'insensitive' } },
-      ];
-    }
 
     const partners = await this.prisma.businessPartner.findMany({
       where,
@@ -126,6 +145,10 @@ export class ManufacturingPartnerService {
     });
 
     let rows = partners.map((p) => this.formatPartner(p as PartnerRow));
+
+    if (opts.groupInternal) {
+      rows = rows.filter((p) => p.linkedLegalEntityId);
+    }
 
     const customerIds = rows
       .filter((p) => p.isCustomer)
@@ -141,12 +164,17 @@ export class ManufacturingPartnerService {
         paymentTermsDays: p.paymentTermsDays,
         receiptCount: stats.count,
         totalReceiptAmount: stats.total,
+        mfgFinance: p.mfgFinance,
       });
       return { ...p, ...trust };
     });
 
     if (opts.overCredit) {
       rows = rows.filter((p) => p.isOverCreditLimit);
+    }
+
+    if (opts.kind === 'b2b_customer' || opts.kind === 'b2c_customer') {
+      rows = rows.filter((p) => p.partnerKind === opts.kind);
     }
 
     const summary = {
@@ -182,14 +210,60 @@ export class ManufacturingPartnerService {
     };
   }
 
-  async createPartner(ctx: TenantContext, dto: CreateMfgPartnerDto, userId?: string) {
-    const duplicate = await this.findDuplicate(ctx.tenantId, {
-      mobile: dto.mobile,
-      gstin: dto.gstin,
-      legalName: dto.legalName,
+  async quickCreateCustomer(
+    ctx: TenantContext,
+    dto: { displayName: string; mobile: string; gstin?: string },
+    userId?: string,
+  ) {
+    const mobile = dto.mobile.replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(mobile)) {
+      throw new BadRequestException('Enter a valid 10-digit Indian mobile number');
+    }
+    const name = dto.displayName.trim();
+    if (!name) throw new BadRequestException('Customer name is required');
+
+    const existing = await this.prisma.businessPartner.findFirst({
+      where: { tenantId: ctx.tenantId, mobile, deletedAt: null },
+      include: { roles: true, addresses: true },
     });
+    if (existing) {
+      const isCustomer = existing.roles.some(
+        (r) => r.role === PartnerRole.CUSTOMER || r.role === PartnerRole.CUSTOMER_VENDOR,
+      );
+      if (!isCustomer) {
+        throw new ConflictException('This mobile belongs to a supplier — use a different number');
+      }
+      return {
+        partner: this.formatPartner(existing as unknown as PartnerRow),
+        ledgerBalance: await this.ledgerBalance(ctx.tenantId, existing.id),
+        existing: true,
+      };
+    }
+
+    return this.createPartner(
+      ctx,
+      {
+        partnerKind: 'b2c_customer',
+        legalName: name,
+        displayName: name,
+        mobile,
+        gstin: dto.gstin?.trim(),
+      },
+      userId,
+    );
+  }
+
+  async createPartner(ctx: TenantContext, dto: CreateMfgPartnerDto, userId?: string) {
+    const mobile = this.normalizePartnerMobile(dto.mobile);
+    const gstin = dto.gstin?.trim().toUpperCase() || undefined;
+
+    const duplicate = await this.findDuplicate(ctx.tenantId, { mobile, gstin });
     if (duplicate) {
-      throw new ConflictException('Partner with same mobile, GSTIN, or legal name already exists');
+      const msg =
+        gstin && duplicate.gstin === gstin
+          ? 'A partner with this GSTIN already exists'
+          : 'A partner with this mobile number already exists';
+      throw new ConflictException(msg);
     }
 
     const roles = this.rolesForKind(dto.partnerKind);
@@ -200,7 +274,8 @@ export class ManufacturingPartnerService {
     }
 
     const code =
-      dto.code?.trim().toUpperCase() ?? (await this.generateCode(ctx.tenantId, dto.partnerKind));
+      dto.code?.trim().toUpperCase() ??
+      (await this.generateCode(ctx.tenantId, dto.partnerKind, dto.displayName || dto.legalName));
     const businessType = this.businessTypeForKind(dto.partnerKind, dto.businessType);
     const registrationType =
       dto.registrationType ??
@@ -216,12 +291,14 @@ export class ManufacturingPartnerService {
         code,
         legalName: dto.legalName.trim(),
         displayName: dto.displayName.trim(),
-        mobile: dto.mobile.trim(),
+        mobile,
         alternateMobile: dto.alternateMobile?.trim(),
         email: dto.email?.trim(),
-        gstin: dto.gstin?.trim().toUpperCase(),
+        gstin,
         pan: dto.pan?.trim().toUpperCase(),
         registrationType,
+        supplierType: dto.supplierType,
+        stateCode: dto.stateCode?.trim() || this.stateCodeFromGstin(gstin),
         businessType,
         creditLimit: dto.creditLimit ?? 0,
         paymentTermsDays: dto.paymentTermsDays ?? 0,
@@ -269,8 +346,8 @@ export class ManufacturingPartnerService {
     };
   }
 
-  async previewPartnerCode(tenantId: string, kind: MfgPartnerKind) {
-    const code = await this.generateCode(tenantId, kind);
+  async previewPartnerCode(tenantId: string, kind: MfgPartnerKind, nameHint?: string) {
+    const code = await this.generateCode(tenantId, kind, nameHint || kind);
     return { code };
   }
 
@@ -299,17 +376,27 @@ export class ManufacturingPartnerService {
     });
     if (!existing) throw new NotFoundException('Partner not found');
 
-    if (dto.mobile || dto.gstin || dto.legalName) {
+    const mobile =
+      dto.mobile !== undefined ? this.normalizePartnerMobile(dto.mobile) : undefined;
+    const gstin =
+      dto.gstin !== undefined ? dto.gstin?.trim().toUpperCase() || undefined : undefined;
+
+    if (mobile !== undefined || gstin !== undefined) {
       const duplicate = await this.findDuplicate(
         ctx.tenantId,
         {
-          mobile: dto.mobile ?? existing.mobile,
-          gstin: dto.gstin ?? existing.gstin ?? undefined,
-          legalName: dto.legalName ?? existing.legalName,
+          mobile: mobile ?? existing.mobile,
+          gstin: gstin ?? existing.gstin ?? undefined,
         },
         id,
       );
-      if (duplicate) throw new ConflictException('Duplicate partner found');
+      if (duplicate) {
+        throw new ConflictException(
+          gstin && duplicate.gstin === gstin
+            ? 'A partner with this GSTIN already exists'
+            : 'A partner with this mobile number already exists',
+        );
+      }
     }
 
     await this.prisma.businessPartner.update({
@@ -317,12 +404,16 @@ export class ManufacturingPartnerService {
       data: {
         legalName: dto.legalName?.trim(),
         displayName: dto.displayName?.trim(),
-        mobile: dto.mobile?.trim(),
+        mobile,
         alternateMobile: dto.alternateMobile?.trim(),
         email: dto.email?.trim(),
         gstin: dto.gstin?.trim().toUpperCase(),
         pan: dto.pan?.trim().toUpperCase(),
         registrationType: dto.registrationType,
+        supplierType: dto.supplierType,
+        stateCode:
+          dto.stateCode?.trim() ||
+          this.stateCodeFromGstin(dto.gstin ?? existing.gstin),
         businessType: dto.businessType,
         creditLimit: dto.creditLimit,
         paymentTermsDays: dto.paymentTermsDays,
@@ -467,6 +558,11 @@ export class ManufacturingPartnerService {
     return last ? Number(last.balanceAfter) : 0;
   }
 
+  private stateCodeFromGstin(gstin?: string | null) {
+    const g = (gstin ?? '').trim();
+    return g.length >= 2 ? g.slice(0, 2) : null;
+  }
+
   private formatPartner(partner: PartnerRow) {
     const creditLimit = Number(partner.creditLimit);
     const currentOutstanding = Number(partner.currentOutstanding);
@@ -488,6 +584,8 @@ export class ManufacturingPartnerService {
       gstin: partner.gstin,
       pan: partner.pan,
       registrationType: partner.registrationType,
+      supplierType: partner.supplierType,
+      stateCode: partner.stateCode,
       businessType: partner.businessType,
       partnerKind,
       isCustomer,
@@ -504,6 +602,8 @@ export class ManufacturingPartnerService {
       roles,
       billingAddress: partner.addresses?.[0] ?? null,
       mfgFinance: parsePartnerFinance(partner.customProfile),
+      linkedLegalEntityId: parseLinkedLegalEntityId(partner.customProfile),
+      isGroupInternalCustomer: Boolean(parseLinkedLegalEntityId(partner.customProfile)),
     };
   }
 
@@ -590,18 +690,19 @@ export class ManufacturingPartnerService {
     }
   }
 
-  private async generateCode(tenantId: string, kind: MfgPartnerKind) {
+  private async generateCode(tenantId: string, kind: MfgPartnerKind, nameToken: string) {
     const prefix = this.codePrefixForKind(kind);
-    const existing = await this.prisma.businessPartner.findMany({
-      where: { tenantId, code: { startsWith: `${prefix}-` } },
-      select: { code: true },
-    });
-    const maxSeq = existing.reduce((max, row) => {
-      const match = row.code.match(/-(\d+)$/);
-      const seq = match ? Number(match[1]) : 0;
-      return Math.max(max, seq);
-    }, 0);
-    return `${prefix}-${String(maxSeq + 1).padStart(4, '0')}`;
+    return allocateUniqueEntityCode(
+      async (code) => {
+        const row = await this.prisma.businessPartner.findFirst({
+          where: { tenantId, code, deletedAt: null },
+          select: { id: true },
+        });
+        return Boolean(row);
+      },
+      prefix,
+      nameToken,
+    );
   }
 
   private async receiptStatsByPartner(tenantId: string, partnerIds: string[]) {
@@ -635,8 +736,11 @@ export class ManufacturingPartnerService {
     paymentTermsDays: number;
     receiptCount: number;
     totalReceiptAmount: number;
+    mfgFinance?: { trustBonusPoints?: number };
   }) {
-    let points = 45;
+    const trustBonus = p.mfgFinance?.trustBonusPoints ?? 0;
+
+    let points = 45 + trustBonus;
     points += Math.min(20, p.receiptCount * 4);
     if (p.totalReceiptAmount >= 50_000) points += 5;
     if (p.totalReceiptAmount >= 200_000) points += 5;
@@ -659,15 +763,24 @@ export class ManufacturingPartnerService {
     return { trustPoints: points, trustLevel };
   }
 
+  /** Ten-digit mobile for partner identity; display names may repeat across customers. */
+  private normalizePartnerMobile(raw: string): string {
+    const mobile = raw.replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(mobile)) {
+      throw new BadRequestException('Enter a valid 10-digit Indian mobile number');
+    }
+    return mobile;
+  }
+
   private async findDuplicate(
     tenantId: string,
-    fields: { mobile?: string; gstin?: string; legalName?: string },
+    fields: { mobile?: string; gstin?: string },
     excludeId?: string,
   ) {
     const or: Prisma.BusinessPartnerWhereInput[] = [];
     if (fields.mobile) or.push({ mobile: fields.mobile });
-    if (fields.gstin) or.push({ gstin: fields.gstin });
-    if (fields.legalName) or.push({ legalName: { equals: fields.legalName, mode: 'insensitive' } });
+    const gst = fields.gstin?.trim().toUpperCase();
+    if (gst) or.push({ gstin: gst });
     if (!or.length) return null;
 
     return this.prisma.businessPartner.findFirst({

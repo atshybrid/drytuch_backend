@@ -1,0 +1,3 @@
+/* DEPRECATED — use apps/web/src/styles/hexbee-theme.css (single source).
+   Sync to globals.css tail via reference/hexbee/CLAUDE_THEME_PROMPT.md */
+@import '../../apps/web/src/styles/hexbee-theme.css';

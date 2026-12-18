@@ -17,12 +17,17 @@ import { InventoryModule } from './modules/inventory/inventory.module';
 import { AiModule } from './modules/ai/ai.module';
 import { SalesModule } from './modules/sales/sales.module';
 import { PurchaseModule } from './modules/purchase/purchase.module';
+import { PurchaseGstModule } from './modules/purchase-gst/purchase-gst.module';
 import { HealthModule } from './modules/health/health.module';
+import { HostRoutingModule } from './modules/host-routing/host-routing.module';
 import { StorefrontModule } from './modules/storefront/storefront.module';
 import { SalonModule } from './modules/salon/salon.module';
 import { WorkspaceModule } from './modules/workspace/workspace.module';
 import { CafeModule } from './modules/cafe/cafe.module';
 import { ManufacturingModule } from './modules/manufacturing/manufacturing.module';
+import { CashfreePosModule } from './modules/cashfree-pos/cashfree-pos.module';
+import { KnowledgeModule } from './modules/knowledge/knowledge.module';
+import { WhatsAppModule } from './modules/whatsapp/whatsapp.module';
 
 loadRootEnv();
 
@@ -51,12 +56,17 @@ loadRootEnv();
     AiModule,
     SalesModule,
     PurchaseModule,
+    PurchaseGstModule,
     HealthModule,
+    HostRoutingModule,
     StorefrontModule,
     SalonModule,
     WorkspaceModule,
     CafeModule,
     ManufacturingModule,
+    CashfreePosModule,
+    KnowledgeModule,
+    WhatsAppModule,
   ],
 })
 export class AppModule {}

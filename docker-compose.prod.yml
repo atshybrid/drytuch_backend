@@ -1,10 +1,37 @@
-# Gumasta — Production stack (Coolify / VPS)
-# Usage on server: docker compose -f docker-compose.prod.yml up -d --build
+# Gumasta production (Coolify + Traefik)
+#
+# Platform:
+#   gumasta.amoghnya.in       → Next.js (SuperAdmin / main UI)
+#   api.gumasta.amoghnya.in   → Nest API
+#   {slug}.gumasta.amoghnya.in → tenant shop (when no custom domain)
+#
+# Tenant with custom domain (DryTuch):
+#   drytuch.com (+ www/shop)  → shop + admin; /api|/uploads|/feeds → API
+# Test shop:
+#   nishcrafts.in (+ www)     → Nish Crafts shop + admin
+#   amragrofoods.com (+ www)  → AMR Agro Foods shop + admin
+#   hexbeefarms.com (+ www)   → HexBee shop + admin; hexbee.gumasta.amoghnya.in demo
+# Spa & Salon demo:
+#   spa.amoghnya.in           → GlowSpa desk + public booking
+# Workspace lease:
+#   daxinspace.com (+ www)   → DaxinSpace public listing + workspace admin
+#
+# Deploy: ./infrastructure/coolify/deploy-remote.sh
+
+name: gumasta
+
+networks:
+  coolify:
+    external: true
+  internal:
+    driver: bridge
 
 services:
-  postgres:
+  gumasta-db:
     image: postgres:17-alpine
     restart: unless-stopped
+    networks:
+      - internal
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -21,6 +48,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    networks:
+      - internal
     command: redis-server --appendonly yes
     volumes:
       - gumasta_redis:/data
@@ -33,10 +62,13 @@ services:
   api:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile.runtime
+      dockerfile: apps/api/Dockerfile
     restart: unless-stopped
+    networks:
+      - coolify
+      - internal
     depends_on:
-      postgres:
+      gumasta-db:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -44,54 +76,411 @@ services:
       NODE_ENV: production
       PORT: 3000
       API_PREFIX: api/v1
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gumasta}
+      # Unique hostname — Coolify network already has other services named "postgres"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@gumasta-db:5432/${POSTGRES_DB:-gumasta}
       REDIS_URL: redis://redis:6379
       REDIS_HOST: redis
       REDIS_PORT: 6379
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
-      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-8h}
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
       AI_SERVICE_URL: http://ai:8000
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://gumasta.amoghnya.in,https://drytuch.com,https://www.drytuch.com,https://shop.drytuch.com,https://nishcrafts.in,https://www.nishcrafts.in,https://amragrofoods.com,https://www.amragrofoods.com,https://amragrofoods.amoghnya.in,https://hexbeefarms.com,https://www.hexbeefarms.com,https://hexbee.gumasta.amoghnya.in,https://spa.amoghnya.in,https://cafe.amoghnya.in,https://daxinspace.com,https://www.daxinspace.com,https://rentworkspace.amoghnya.in}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-https://api.gumasta.amoghnya.in}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.gumasta.amoghnya.in}
       DRYTUCH_TENANT_MOBILE: ${DRYTUCH_TENANT_MOBILE:-9100100005}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
-    ports:
-      - '${API_PORT:-3000}:3000'
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v22.0}
+      WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
+      WHATSAPP_BUSINESS_ACCOUNT_ID: ${WHATSAPP_BUSINESS_ACCOUNT_ID:-}
+      WHATSAPP_OTP_TEMPLATE_NAME: ${WHATSAPP_OTP_TEMPLATE_NAME:-}
+      WHATSAPP_TEMPLATE_NAME: ${WHATSAPP_TEMPLATE_NAME:-}
+      WHATSAPP_OTP_TTL_MINUTES: ${WHATSAPP_OTP_TTL_MINUTES:-10}
+      WHATSAPP_OTP_ENABLED: ${WHATSAPP_OTP_ENABLED:-false}
+      WHATSAPP_OTP_TEMPLATE_LANG: ${WHATSAPP_OTP_TEMPLATE_LANG:-en_US}
+      WHATSAPP_SUPPORT_MOBILE: ${WHATSAPP_SUPPORT_MOBILE:-}
+      WHATSAPP_HELLO_TEST_TEMPLATE: ${WHATSAPP_HELLO_TEST_TEMPLATE:-}
+      WHATSAPP_HELLO_TEST_LANG: ${WHATSAPP_HELLO_TEST_LANG:-en}
+      WHATSAPP_ECOM_BOT_ENABLED: ${WHATSAPP_ECOM_BOT_ENABLED:-true}
+      WHATSAPP_STAFF_ALERTS_ENABLED: ${WHATSAPP_STAFF_ALERTS_ENABLED:-true}
+      WHATSAPP_STAFF_PENDING_DIGEST_ENABLED: ${WHATSAPP_STAFF_PENDING_DIGEST_ENABLED:-true}
+      WHATSAPP_STAFF_PENDING_DIGEST_HOUR_IST: ${WHATSAPP_STAFF_PENDING_DIGEST_HOUR_IST:-9}
+    volumes:
+      - gumasta_uploads:/app/uploads
+    expose:
+      - '3000'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(\"http://127.0.0.1:3000/api/v1/health/live\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    labels:
+      - traefik.enable=true
+      - coolify.managed=true
+      - traefik.docker.network=coolify
+      # Dedicated platform API host (own LE cert)
+      - traefik.http.routers.gumasta-api-platform-http.rule=Host(`api.gumasta.amoghnya.in`)
+      - traefik.http.routers.gumasta-api-platform-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-platform-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-platform-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-platform-http.priority=200
+      - traefik.http.routers.gumasta-api-platform-https.rule=Host(`api.gumasta.amoghnya.in`)
+      - traefik.http.routers.gumasta-api-platform-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-platform-https.tls=true
+      - traefik.http.routers.gumasta-api-platform-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-platform-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-platform-https.priority=200
+      # drytuch.com path → API (own LE cert; do not bundle NXDOMAIN aliases)
+      - traefik.http.routers.gumasta-api-drytuch-http.rule=Host(`drytuch.com`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-drytuch-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-drytuch-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-drytuch-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-drytuch-http.priority=100
+      - traefik.http.routers.gumasta-api-drytuch-https.rule=Host(`drytuch.com`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-drytuch-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-drytuch-https.tls=true
+      - traefik.http.routers.gumasta-api-drytuch-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-drytuch-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-drytuch-https.priority=100
+      # Nish Crafts test shop → API
+      - traefik.http.routers.gumasta-api-nishcrafts-http.rule=(Host(`nishcrafts.in`) || Host(`www.nishcrafts.in`)) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-nishcrafts-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-nishcrafts-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-nishcrafts-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-nishcrafts-http.priority=100
+      - traefik.http.routers.gumasta-api-nishcrafts-https.rule=(Host(`nishcrafts.in`) || Host(`www.nishcrafts.in`)) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-nishcrafts-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-nishcrafts-https.tls=true
+      - traefik.http.routers.gumasta-api-nishcrafts-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-nishcrafts-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-nishcrafts-https.priority=100
+      # AMR Agro Foods → API (amragrofoods.com production domain)
+      - traefik.http.routers.gumasta-api-amragro-http.rule=(Host(`amragrofoods.com`) || Host(`www.amragrofoods.com`) || Host(`amragrofoods.amoghnya.in`)) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-amragro-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-amragro-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-amragro-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-amragro-http.priority=100
+      - traefik.http.routers.gumasta-api-amragro-https.rule=(Host(`amragrofoods.com`) || Host(`www.amragrofoods.com`) || Host(`amragrofoods.amoghnya.in`)) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-amragro-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-amragro-https.tls=true
+      - traefik.http.routers.gumasta-api-amragro-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-amragro-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-amragro-https.priority=100
+      # HexBee ecommerce → API (hexbeefarms.com) — www omitted until DNS A → VPS (hexbee-ssl-fix.sh)
+      - traefik.http.routers.gumasta-api-hexbee-http.rule=Host(`hexbeefarms.com`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-hexbee-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-hexbee-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-hexbee-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-hexbee-http.priority=100
+      - traefik.http.routers.gumasta-api-hexbee-https.rule=Host(`hexbeefarms.com`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-hexbee-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-hexbee-https.tls=true
+      - traefik.http.routers.gumasta-api-hexbee-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-hexbee-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-hexbee-https.priority=100
+      # Spa & Salon demo (GlowSpa) → API
+      - traefik.http.routers.gumasta-api-spa-http.rule=Host(`spa.amoghnya.in`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-spa-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-spa-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-spa-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-spa-http.priority=100
+      - traefik.http.routers.gumasta-api-spa-https.rule=Host(`spa.amoghnya.in`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-cafe-http.rule=Host(`cafe.amoghnya.in`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-cafe-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-cafe-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-cafe-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-cafe-http.priority=20
+      - traefik.http.routers.gumasta-api-cafe-https.rule=Host(`cafe.amoghnya.in`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-cafe-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-cafe-https.tls=true
+      - traefik.http.routers.gumasta-api-cafe-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-cafe-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-cafe-https.priority=20
+      - traefik.http.routers.gumasta-api-spa-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-spa-https.tls=true
+      - traefik.http.routers.gumasta-api-spa-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-spa-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-spa-https.priority=100
+      # HouseFirst workspace → API
+      - traefik.http.routers.gumasta-api-daxinspace-http.rule=(Host(`daxinspace.com`) || Host(`www.daxinspace.com`) || Host(`rentworkspace.amoghnya.in`)) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-daxinspace-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-daxinspace-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-daxinspace-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-daxinspace-http.priority=100
+      - traefik.http.routers.gumasta-api-daxinspace-https.rule=(Host(`daxinspace.com`) || Host(`www.daxinspace.com`) || Host(`rentworkspace.amoghnya.in`)) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-daxinspace-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-daxinspace-https.tls=true
+      - traefik.http.routers.gumasta-api-daxinspace-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-daxinspace-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-daxinspace-https.priority=100
+      # Platform UI host path → API
+      - traefik.http.routers.gumasta-api-ui-http.rule=Host(`gumasta.amoghnya.in`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-ui-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-ui-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-ui-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-ui-http.priority=100
+      - traefik.http.routers.gumasta-api-ui-https.rule=Host(`gumasta.amoghnya.in`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-ui-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-ui-https.tls=true
+      - traefik.http.routers.gumasta-api-ui-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-ui-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-ui-https.priority=100
+      # Vedic Hivery / Manufacturing UI — cofoods.amoghnya.in
+      - traefik.http.routers.gumasta-api-cofoods-http.rule=Host(`cofoods.amoghnya.in`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-cofoods-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-cofoods-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-cofoods-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-cofoods-http.priority=100
+      - traefik.http.routers.gumasta-api-cofoods-https.rule=Host(`cofoods.amoghnya.in`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-cofoods-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-cofoods-https.tls=true
+      - traefik.http.routers.gumasta-api-cofoods-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-cofoods-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-cofoods-https.priority=100
+      # COF Naturals manufacturing ERP — app.cofnaturals.com
+      - traefik.http.routers.gumasta-api-cofnaturals-http.rule=Host(`app.cofnaturals.com`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-cofnaturals-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-cofnaturals-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-cofnaturals-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-cofnaturals-http.priority=100
+      - traefik.http.routers.gumasta-api-cofnaturals-https.rule=Host(`app.cofnaturals.com`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-cofnaturals-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-cofnaturals-https.tls=true
+      - traefik.http.routers.gumasta-api-cofnaturals-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-cofnaturals-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-cofnaturals-https.priority=100
+      # Tenant product hosts `{slug}.gumasta.amoghnya.in` path → API (on-demand LE per host)
+      - traefik.http.routers.gumasta-api-tenant-http.rule=HostRegexp(`^[a-z0-9-]+\.gumasta\.amoghnya\.in$`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-tenant-http.entrypoints=http
+      - traefik.http.routers.gumasta-api-tenant-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-api-tenant-http.service=gumasta-api
+      - traefik.http.routers.gumasta-api-tenant-http.priority=90
+      - traefik.http.routers.gumasta-api-tenant-https.rule=HostRegexp(`^[a-z0-9-]+\.gumasta\.amoghnya\.in$`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`) || PathPrefix(`/swagger`) || PathPrefix(`/feeds`))
+      - traefik.http.routers.gumasta-api-tenant-https.entrypoints=https
+      - traefik.http.routers.gumasta-api-tenant-https.tls=true
+      - traefik.http.routers.gumasta-api-tenant-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-api-tenant-https.service=gumasta-api
+      - traefik.http.routers.gumasta-api-tenant-https.priority=90
+      - traefik.http.services.gumasta-api.loadbalancer.server.port=3000
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.gumasta.amoghnya.in}
+        NEXT_PUBLIC_STORE_SLUG: ${NEXT_PUBLIC_STORE_SLUG:-drytuch}
+    restart: unless-stopped
+    networks:
+      - coolify
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3100
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.gumasta.amoghnya.in}
+      NEXT_PUBLIC_STORE_SLUG: ${NEXT_PUBLIC_STORE_SLUG:-drytuch}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://gumasta.amoghnya.in}
+      MFG_WHITELABEL_HOSTS: ${MFG_WHITELABEL_HOSTS:-}
+      NEXT_PUBLIC_MFG_WHITELABEL_HOSTS: ${NEXT_PUBLIC_MFG_WHITELABEL_HOSTS:-}
+    expose:
+      - '3100'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(\"http://127.0.0.1:3100/\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    labels:
+      - traefik.enable=true
+      - coolify.managed=true
+      - traefik.docker.network=coolify
+      # Platform UI — separate router so LE cert is only for gumasta.amoghnya.in
+      - traefik.http.routers.gumasta-web-platform-http.rule=Host(`gumasta.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-platform-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-platform-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-platform-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-platform-http.priority=10
+      - traefik.http.routers.gumasta-web-platform-https.rule=Host(`gumasta.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-platform-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-platform-https.tls=true
+      - traefik.http.routers.gumasta-web-platform-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-platform-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-platform-https.priority=10
+      # Vedic Hivery / Manufacturing UI — cofoods.amoghnya.in
+      - traefik.http.routers.gumasta-web-cofoods-http.rule=Host(`cofoods.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-cofoods-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-cofoods-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-cofoods-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-cofoods-http.priority=10
+      - traefik.http.routers.gumasta-web-cofoods-https.rule=Host(`cofoods.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-cofoods-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-cofoods-https.tls=true
+      - traefik.http.routers.gumasta-web-cofoods-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-cofoods-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-cofoods-https.priority=10
+      # COF Naturals manufacturing ERP — app.cofnaturals.com
+      - traefik.http.routers.gumasta-web-cofnaturals-http.rule=Host(`app.cofnaturals.com`)
+      - traefik.http.routers.gumasta-web-cofnaturals-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-cofnaturals-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-cofnaturals-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-cofnaturals-http.priority=10
+      - traefik.http.routers.gumasta-web-cofnaturals-https.rule=Host(`app.cofnaturals.com`)
+      - traefik.http.routers.gumasta-web-cofnaturals-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-cofnaturals-https.tls=true
+      - traefik.http.routers.gumasta-web-cofnaturals-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-cofnaturals-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-cofnaturals-https.priority=10
+      # DryTuch custom domain
+      - traefik.http.routers.gumasta-web-drytuch-http.rule=Host(`drytuch.com`)
+      - traefik.http.routers.gumasta-web-drytuch-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-drytuch-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-drytuch-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-drytuch-http.priority=10
+      - traefik.http.routers.gumasta-web-drytuch-https.rule=Host(`drytuch.com`)
+      - traefik.http.routers.gumasta-web-drytuch-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-drytuch-https.tls=true
+      - traefik.http.routers.gumasta-web-drytuch-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-drytuch-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-drytuch-https.priority=10
+      # Nish Crafts test shop
+      - traefik.http.routers.gumasta-web-nishcrafts-http.rule=Host(`nishcrafts.in`) || Host(`www.nishcrafts.in`) || Host(`nishcrafts.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-nishcrafts-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-nishcrafts-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-nishcrafts-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-nishcrafts-http.priority=10
+      - traefik.http.routers.gumasta-web-nishcrafts-https.rule=Host(`nishcrafts.in`) || Host(`www.nishcrafts.in`) || Host(`nishcrafts.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-nishcrafts-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-nishcrafts-https.tls=true
+      - traefik.http.routers.gumasta-web-nishcrafts-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-nishcrafts-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-nishcrafts-https.priority=10
+      # AMR Agro Foods shop (amragrofoods.com)
+      - traefik.http.routers.gumasta-web-amragro-http.rule=Host(`amragrofoods.com`) || Host(`www.amragrofoods.com`) || Host(`amragrofoods.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-amragro-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-amragro-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-amragro-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-amragro-http.priority=10
+      - traefik.http.routers.gumasta-web-amragro-https.rule=Host(`amragrofoods.com`) || Host(`www.amragrofoods.com`) || Host(`amragrofoods.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-amragro-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-amragro-https.tls=true
+      - traefik.http.routers.gumasta-web-amragro-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-amragro-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-amragro-https.priority=10
+      # HexBee shop (hexbeefarms.com)
+      - traefik.http.routers.gumasta-web-hexbee-http.rule=Host(`hexbeefarms.com`)
+      - traefik.http.routers.gumasta-web-hexbee-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-hexbee-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-hexbee-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-hexbee-http.priority=10
+      - traefik.http.routers.gumasta-web-hexbee-https.rule=Host(`hexbeefarms.com`)
+      - traefik.http.routers.gumasta-web-hexbee-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-hexbee-https.tls=true
+      - traefik.http.routers.gumasta-web-hexbee-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-hexbee-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-hexbee-https.priority=10
+      # Spa & Salon demo (GlowSpa)
+      - traefik.http.routers.gumasta-web-spa-http.rule=Host(`spa.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-spa-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-spa-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-spa-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-spa-http.priority=10
+      - traefik.http.routers.gumasta-web-spa-https.rule=Host(`spa.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-cafe-http.rule=Host(`cafe.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-cafe-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-cafe-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-cafe-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-cafe-http.priority=10
+      - traefik.http.routers.gumasta-web-cafe-https.rule=Host(`cafe.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-cafe-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-cafe-https.tls=true
+      - traefik.http.routers.gumasta-web-cafe-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-cafe-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-cafe-https.priority=10
+      - traefik.http.routers.gumasta-web-spa-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-spa-https.tls=true
+      - traefik.http.routers.gumasta-web-spa-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-spa-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-spa-https.priority=10
+      # HouseFirst workspace lease
+      - traefik.http.routers.gumasta-web-daxinspace-http.rule=Host(`daxinspace.com`) || Host(`www.daxinspace.com`) || Host(`rentworkspace.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-daxinspace-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-daxinspace-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-daxinspace-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-daxinspace-http.priority=10
+      - traefik.http.routers.gumasta-web-daxinspace-https.rule=Host(`daxinspace.com`) || Host(`www.daxinspace.com`) || Host(`rentworkspace.amoghnya.in`)
+      - traefik.http.routers.gumasta-web-daxinspace-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-daxinspace-https.tls=true
+      - traefik.http.routers.gumasta-web-daxinspace-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-daxinspace-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-daxinspace-https.priority=10
+      # Tenants without custom domain: {slug}.gumasta.amoghnya.in
+      - traefik.http.routers.gumasta-web-tenant-http.rule=HostRegexp(`^[a-z0-9-]+\.gumasta\.amoghnya\.in$`)
+      - traefik.http.routers.gumasta-web-tenant-http.entrypoints=http
+      - traefik.http.routers.gumasta-web-tenant-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.gumasta-web-tenant-http.service=gumasta-web
+      - traefik.http.routers.gumasta-web-tenant-http.priority=1
+      - traefik.http.routers.gumasta-web-tenant-https.rule=HostRegexp(`^[a-z0-9-]+\.gumasta\.amoghnya\.in$`)
+      - traefik.http.routers.gumasta-web-tenant-https.entrypoints=https
+      - traefik.http.routers.gumasta-web-tenant-https.tls=true
+      - traefik.http.routers.gumasta-web-tenant-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.gumasta-web-tenant-https.service=gumasta-web
+      - traefik.http.routers.gumasta-web-tenant-https.priority=1
+      - traefik.http.services.gumasta-web.loadbalancer.server.port=3100
 
   ai:
     build:
       context: apps/ai-service
       dockerfile: Dockerfile
     restart: unless-stopped
+    profiles: [ai]
+    networks:
+      - internal
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       WHISPER_MODEL: ${WHISPER_MODEL:-tiny}
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-120000}
-    # Internal only — API reaches ai:8000 on docker network (no host port; Coolify uses 8000)
 
   db-push:
     image: node:20-bookworm-slim
     profiles: [init]
+    networks:
+      - internal
     depends_on:
-      postgres:
+      gumasta-db:
         condition: service_healthy
     volumes:
       - ./packages/database/prisma:/prisma:ro
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gumasta}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@gumasta-db:5432/${POSTGRES_DB:-gumasta}
     entrypoint:
       - /bin/sh
       - -c
       - |
         apt-get update -qq && apt-get install -y -qq openssl ca-certificates >/dev/null
-        npx --yes prisma@5.22.0 db push --schema=/prisma/schema.prisma --accept-data-loss
+        npx --yes prisma@5.22.0 db push --schema=/prisma/schema.prisma --accept-data-loss --skip-generate
 
 volumes:
   gumasta_postgres:
   gumasta_redis:
+  gumasta_uploads:

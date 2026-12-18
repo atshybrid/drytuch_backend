@@ -5,8 +5,10 @@ import {
 } from '@nestjs/common';
 import {
   EntityStatus,
+  ManufactureCanProcessingStatus,
   ManufactureGrnStatus,
   ManufactureLotStatus,
+  ManufacturePackingRunStatus,
   ManufacturePoStatus,
   ManufactureProductKind,
   ManufactureSourceType,
@@ -16,11 +18,31 @@ import {
   StockEntryType,
   Prisma,
 } from '@prisma/client';
+import { ManufactureRetailCounterSessionStatus } from '@gumasta/database';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { parseInvoiceConfig } from './manufacturing-invoice-config.util';
 import { InventoryRepository } from '../inventory/repositories/inventory.repository';
 import { PurchaseRepository } from '../purchase/repositories/purchase.repository';
 import { ManufacturingTraceService } from './manufacturing-trace.service';
 import {
+  addIstCalendarDays,
+  dbDateFromIstCalendar,
+  istCalendarDate,
+  parseIstCalendarDate,
+} from './manufacturing-date.util';
+import { ManufacturingProcureV2Service } from './manufacturing-procure-v2.service';
+import {
+  addDaysIso,
+  buildProcurementNotes,
+  parseProcurementMeta,
+  userNotesFromProcurementNotes,
+} from './manufacturing-procurement-meta.util';
+import {
+  effectiveBatchRemainingPcs,
+  sumOutboundPcsByProductionBatch,
+} from './manufacturing-sales-fifo.util';
+import {
+  CloneProductToBrandsDto,
   CreateBomDto,
   CreateMfgCategoryDto,
   CreateProcurementDto,
@@ -51,6 +73,70 @@ type MfgCasePackView = {
   sortOrder: number;
 };
 
+function readMfgProductVideoUrl(attributes: unknown): string | null {
+  if (!attributes || typeof attributes !== 'object') return null;
+  const url = (attributes as Record<string, unknown>).videoUrl;
+  return typeof url === 'string' && url.trim() ? url.trim() : null;
+}
+
+function mergeMfgProductAttributes(
+  attributes: unknown,
+  patch: { videoUrl?: string | null; clonedFromProductId?: string | null },
+): Prisma.InputJsonValue {
+  const base =
+    attributes && typeof attributes === 'object' && !Array.isArray(attributes)
+      ? { ...(attributes as Record<string, unknown>) }
+      : {};
+  if (patch.videoUrl !== undefined) {
+    if (patch.videoUrl?.trim()) base.videoUrl = patch.videoUrl.trim();
+    else delete base.videoUrl;
+  }
+  if (patch.clonedFromProductId !== undefined) {
+    if (patch.clonedFromProductId?.trim()) {
+      base.clonedFromProductId = patch.clonedFromProductId.trim();
+    } else {
+      delete base.clonedFromProductId;
+    }
+  }
+  return base as Prisma.InputJsonValue;
+}
+
+function mfgProductNameSlug(name: string, maxWords = 4): string {
+  return name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, maxWords)
+    .join('-');
+}
+
+function mfgFgProductCodeForBrand(brandCode: string, productName: string): string {
+  const brand = brandCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || 'BRAND';
+  const slug = mfgProductNameSlug(productName) || 'ITEM';
+  return `FG-${brand}-${slug}`.slice(0, 50);
+}
+
+function mfgVariantSkuForCode(
+  productCode: string,
+  variant: { variantName: string; netQuantity: number; primaryUom: string | null },
+  index: number,
+): string {
+  const base = productCode.trim().toUpperCase() || 'SKU';
+  const qty = Number(variant.netQuantity);
+  const uom = (variant.primaryUom ?? 'PCS').toUpperCase();
+  if (qty > 0) {
+    return `${base}-${qty}${uom}-V${index + 1}`.slice(0, 50);
+  }
+  const slug = variant.variantName
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 12);
+  return (slug ? `${base}-${slug}-V${index + 1}` : `${base}-V${index + 1}`).slice(0, 50);
+}
+
 @Injectable()
 export class ManufacturingService {
   constructor(
@@ -58,6 +144,7 @@ export class ManufacturingService {
     private readonly inventory: InventoryRepository,
     private readonly purchaseRepository: PurchaseRepository,
     private readonly trace: ManufacturingTraceService,
+    private readonly procureV2: ManufacturingProcureV2Service,
   ) {}
 
   async assertManufacturingTenant(tenantId: string) {
@@ -78,15 +165,81 @@ export class ManufacturingService {
     return tenant;
   }
 
+  /** Login scope: dedicated cofoods host, else manufacture.settings.custom_domain (white-label ERP). */
+  async resolveManufacturingLoginTenantId(host?: string): Promise<string | undefined> {
+    const h = (host ?? '').split(',')[0].split(':')[0].trim().toLowerCase();
+    if (!h) return undefined;
+    const envTenant = process.env.MANUFACTURING_TENANT_ID?.trim();
+    if (h === 'cofoods.amoghnya.in') {
+      return envTenant || '2ee13a0d-1512-4498-abc1-c98ce1c9e76c';
+    }
+    const candidates = [h, h.startsWith('www.') ? h.slice(4) : `www.${h}`];
+    for (const domain of candidates) {
+      const row = await this.prisma.manufactureSettings.findFirst({
+        where: { customDomain: domain },
+        select: { tenantId: true },
+      });
+      if (row?.tenantId) return row.tenantId;
+    }
+    return undefined;
+  }
+
+  async getManufacturingLoginScope(host?: string) {
+    const tenantId = await this.resolveManufacturingLoginTenantId(host);
+    if (!tenantId) return { tenantId: null as string | null, businessName: null as string | null };
+    const settings = await this.prisma.manufactureSettings.findUnique({
+      where: { tenantId },
+      select: {
+        businessName: true,
+        legalName: true,
+        customDomain: true,
+        logoUrl: true,
+        tagline: true,
+        primaryColor: true,
+        branchConfig: true,
+      },
+    });
+    const bc =
+      settings?.branchConfig && typeof settings.branchConfig === 'object'
+        ? (settings.branchConfig as Record<string, unknown>)
+        : {};
+    const loginBackgroundUrl =
+      typeof bc.loginBackgroundUrl === 'string' && bc.loginBackgroundUrl.trim()
+        ? bc.loginBackgroundUrl.trim()
+        : null;
+    const loginBackgroundFade =
+      typeof bc.loginBackgroundFade === 'number' && Number.isFinite(bc.loginBackgroundFade)
+        ? Math.min(100, Math.max(0, Math.round(bc.loginBackgroundFade)))
+        : null;
+    return {
+      tenantId,
+      businessName: settings?.businessName ?? null,
+      legalName: settings?.legalName ?? null,
+      logoUrl: settings?.logoUrl ?? null,
+      tagline: settings?.tagline ?? null,
+      primaryColor: settings?.primaryColor ?? null,
+      customDomain: settings?.customDomain ?? null,
+      loginBackgroundUrl,
+      loginBackgroundFade,
+    };
+  }
+
   async getSettings(tenantId: string) {
     const settings = await this.prisma.manufactureSettings.findUnique({
       where: { tenantId },
     });
+    const invoiceConfig = settings ? parseInvoiceConfig(settings.invoiceConfig) : null;
     return {
       settings: settings
         ? {
             ...settings,
             defaultGstPercent: Number(settings.defaultGstPercent),
+            invoiceConfig,
+            defaultGstTreatment: invoiceConfig?.defaultGstTreatment ?? 'INCLUSIVE',
+            branchConfig:
+              settings.branchConfig && typeof settings.branchConfig === 'object'
+                ? settings.branchConfig
+                : { enabled: false, subIndustry: 'honey' },
           }
         : null,
     };
@@ -116,6 +269,7 @@ export class ManufacturingService {
         bankAccount: dto.bankAccount?.trim() ?? existing.bankAccount,
         bankIfsc: dto.bankIfsc?.trim().toUpperCase() ?? existing.bankIfsc,
         invoicePrefix: dto.invoicePrefix?.trim() ?? existing.invoicePrefix,
+        primaryColor: dto.primaryColor?.trim().slice(0, 20) ?? existing.primaryColor,
         logoUrl: dto.logoUrl?.trim().slice(0, 500) ?? existing.logoUrl,
         invoiceStampUrl: dto.invoiceStampUrl?.trim().slice(0, 500) ?? existing.invoiceStampUrl,
         invoiceSignatureUrl:
@@ -132,6 +286,33 @@ export class ManufacturingService {
           dto.invoiceConfig !== undefined
             ? (dto.invoiceConfig as Prisma.InputJsonValue)
             : (existing.invoiceConfig as Prisma.InputJsonValue),
+        hrmConfig:
+          dto.hrmConfig !== undefined
+            ? (dto.hrmConfig as Prisma.InputJsonValue)
+            : (existing.hrmConfig as Prisma.InputJsonValue),
+        ...(dto.loginBackgroundUrl !== undefined || dto.loginBackgroundFade !== undefined
+          ? {
+              branchConfig: (() => {
+                const prev =
+                  existing.branchConfig && typeof existing.branchConfig === 'object'
+                    ? { ...(existing.branchConfig as Record<string, unknown>) }
+                    : {};
+                if (dto.loginBackgroundUrl !== undefined) {
+                  const url = dto.loginBackgroundUrl?.trim().slice(0, 500) ?? '';
+                  if (url) prev.loginBackgroundUrl = url;
+                  else delete prev.loginBackgroundUrl;
+                }
+                if (dto.loginBackgroundFade !== undefined) {
+                  const fade = Math.min(
+                    100,
+                    Math.max(0, Math.round(Number(dto.loginBackgroundFade))),
+                  );
+                  if (Number.isFinite(fade)) prev.loginBackgroundFade = fade;
+                }
+                return prev as Prisma.InputJsonValue;
+              })(),
+            }
+          : {}),
       },
     });
     return { settings: { ...settings, defaultGstPercent: Number(settings.defaultGstPercent) } };
@@ -144,10 +325,17 @@ export class ManufacturingService {
       woCounts,
       lowRaw,
       quarantineLots,
+      honeyCansQuarantine,
       availableLots,
       draftGrns,
       approvedPos,
       activeWorkOrders,
+      pendingBranchStockRequests,
+      staleOpenCounters,
+      pendingCounterHandovers,
+      rawLotAvailableAgg,
+      honeyCanAvailableAgg,
+      availableHoneyCans,
     ] = await Promise.all([
       this.prisma.manufactureSettings.findUnique({ where: { tenantId } }),
       this.prisma.manufactureProductProfile.groupBy({
@@ -162,6 +350,9 @@ export class ManufacturingService {
       }),
       this.listLowStockRawMaterials(tenantId, 5),
       this.prisma.manufactureRawLot.count({
+        where: { tenantId, status: ManufactureLotStatus.QUARANTINE },
+      }),
+      this.prisma.manufactureHoneyCan.count({
         where: { tenantId, status: ManufactureLotStatus.QUARANTINE },
       }),
       this.prisma.manufactureRawLot.count({
@@ -187,7 +378,54 @@ export class ManufacturingService {
         orderBy: { updatedAt: 'desc' },
         take: 8,
       }),
+      this.prisma.manufactureRetailBranchStockRequest.count({
+        where: { tenantId, status: 'PENDING' },
+      }),
+      this.prisma.manufactureRetailBranchCounterSession.count({
+        where: {
+          tenantId,
+          status: ManufactureRetailCounterSessionStatus.OPEN,
+          businessDate: { lt: dbDateFromIstCalendar(istCalendarDate()) },
+        },
+      }),
+      this.prisma.manufactureRetailBranchCounterSession.count({
+        where: {
+          tenantId,
+          status: ManufactureRetailCounterSessionStatus.CLOSED_PENDING,
+        },
+      }),
+      this.prisma.manufactureRawLot.aggregate({
+        where: { tenantId, status: ManufactureLotStatus.AVAILABLE },
+        _sum: { quantityRemaining: true },
+      }),
+      this.prisma.manufactureHoneyCan.aggregate({
+        where: {
+          tenantId,
+          status: ManufactureLotStatus.AVAILABLE,
+          OR: [
+            { processingStatus: null },
+            { processingStatus: ManufactureCanProcessingStatus.AVAILABLE },
+          ],
+        },
+        _sum: { netWeightKg: true },
+      }),
+      this.prisma.manufactureHoneyCan.count({
+        where: {
+          tenantId,
+          status: ManufactureLotStatus.AVAILABLE,
+          OR: [
+            { processingStatus: null },
+            { processingStatus: ManufactureCanProcessingStatus.AVAILABLE },
+          ],
+        },
+      }),
     ]);
+
+    const rawLotStockKg =
+      Math.round(Number(rawLotAvailableAgg._sum.quantityRemaining ?? 0) * 100) / 100;
+    const honeyCanStockKg =
+      Math.round(Number(honeyCanAvailableAgg._sum.netWeightKg ?? 0) * 100) / 100;
+    const rawHoneyStockKg = Math.round((rawLotStockKg + honeyCanStockKg) * 100) / 100;
 
     const kindMap = Object.fromEntries(
       productCounts.map((r) => [r.productKind, r._count]),
@@ -203,14 +441,24 @@ export class ManufacturingService {
       actionHref: string;
     }> = [];
 
+    if (honeyCansQuarantine > 0) {
+      exceptions.push({
+        id: 'qc-honey-pending',
+        severity: 'warning',
+        title: `${honeyCansQuarantine} honey can(s) waiting for QC`,
+        detail: 'Scan each can barcode and pass first-time QC before tank transfer.',
+        actionLabel: 'Honey QC',
+        actionHref: '/manufacturing/quality',
+      });
+    }
     if (quarantineLots > 0) {
       exceptions.push({
-        id: 'qc-pending',
+        id: 'qc-raw-pending',
         severity: 'warning',
-        title: `${quarantineLots} lot(s) waiting for QC`,
-        detail: 'Material is in quarantine — pass QC before production can consume it.',
-        actionLabel: 'Release QC',
-        actionHref: '/manufacturing/quality',
+        title: `${quarantineLots} raw lot(s) in quarantine`,
+        detail: 'Packaging and other raw lots — release QC before production can consume them.',
+        actionLabel: 'Raw lot QC',
+        actionHref: '/manufacturing/lots',
       });
     }
     if (draftGrns > 0) {
@@ -231,6 +479,37 @@ export class ManufacturingService {
         detail: 'Supplier material expected — start weighment and GRN.',
         actionLabel: 'Receive now',
         actionHref: '/manufacturing/receiving',
+      });
+    }
+    if (pendingBranchStockRequests > 0) {
+      exceptions.push({
+        id: 'branch-stock-requests',
+        severity: 'warning',
+        title: `${pendingBranchStockRequests} branch stock request(s) pending`,
+        detail: 'A retail outlet asked HQ for finished goods — approve to create a transfer.',
+        actionLabel: 'Review requests',
+        actionHref: '/manufacturing/branches/stock-requests',
+      });
+    }
+    if (staleOpenCounters > 0) {
+      exceptions.push({
+        id: 'branch-counter-stale',
+        severity: 'critical',
+        title: `${staleOpenCounters} biller counter(s) left open overnight`,
+        detail:
+          'Cash may still be with billers — review branch cash ledger and approve handovers. Negligence flags are recorded for HR.',
+        actionLabel: 'Branches',
+        actionHref: '/manufacturing/branches',
+      });
+    }
+    if (pendingCounterHandovers > 0) {
+      exceptions.push({
+        id: 'branch-counter-pending',
+        severity: 'warning',
+        title: `${pendingCounterHandovers} counter handover(s) awaiting approval`,
+        detail: 'Managers must verify cash before billers can open the next shift.',
+        actionLabel: 'Trade desk',
+        actionHref: '/manufacturing/trade',
       });
     }
     for (const row of lowRaw) {
@@ -277,14 +556,186 @@ export class ManufacturingService {
           (statusMap.RELEASED ?? 0) + (statusMap.IN_PROGRESS ?? 0),
         workOrdersCompleted: statusMap.COMPLETED ?? 0,
         quarantineLots,
+        honeyCansQuarantine,
         availableLots,
+        rawHoneyStockKg,
+        rawLotStockKg,
+        honeyCanStockKg,
+        availableHoneyCans,
         draftGrns,
         approvedPos,
+        pendingBranchStockRequests,
         productionBatches: statusMap.COMPLETED ?? 0,
       },
       lowStockRaw: lowRaw,
       activeWorkOrders: activeWoPayload,
       exceptions,
+    };
+  }
+
+  private async aggregatePackingRuns(tenantId: string, fromStr: string, toStr: string) {
+    const start = parseIstCalendarDate(fromStr);
+    const end = parseIstCalendarDate(addIstCalendarDays(toStr, 1));
+
+    const runs = await this.prisma.manufacturePackingRun.findMany({
+      where: {
+        tenantId,
+        status: ManufacturePackingRunStatus.COMPLETED,
+        packedAt: { gte: start, lt: end },
+      },
+      select: { packedAt: true, honeyKgUsed: true, qtyBottles: true },
+    });
+
+    let totalHoneyKg = 0;
+    let totalBottles = 0;
+    const dailyKg = new Map<string, number>();
+    const dailyBottles = new Map<string, number>();
+    for (const r of runs) {
+      const kg = Number(r.honeyKgUsed);
+      totalHoneyKg += kg;
+      totalBottles += r.qtyBottles;
+      const day = istCalendarDate(r.packedAt);
+      dailyKg.set(day, (dailyKg.get(day) ?? 0) + kg);
+      dailyBottles.set(day, (dailyBottles.get(day) ?? 0) + r.qtyBottles);
+    }
+
+    const roundKg = (n: number) => Math.round(n * 100) / 100;
+    const dates = [...new Set([...dailyKg.keys(), ...dailyBottles.keys()])].sort();
+
+    return {
+      totalHoneyKg: roundKg(totalHoneyKg),
+      totalBottles,
+      runCount: runs.length,
+      daily: dates.map((date) => ({
+        date,
+        honeyKg: roundKg(dailyKg.get(date) ?? 0),
+        bottles: dailyBottles.get(date) ?? 0,
+      })),
+    };
+  }
+
+  private honeyCanAvailableWhere(tenantId: string) {
+    return {
+      tenantId,
+      status: ManufactureLotStatus.AVAILABLE,
+      OR: [
+        { processingStatus: null },
+        { processingStatus: ManufactureCanProcessingStatus.AVAILABLE },
+      ],
+    };
+  }
+
+  /** Live stock + GRN/can receive vs packing consumption for the command center. */
+  private async aggregatePlantHoneyFlow(tenantId: string, fromStr: string, toStr: string) {
+    const start = parseIstCalendarDate(fromStr);
+    const end = parseIstCalendarDate(addIstCalendarDays(toStr, 1));
+    const canWhere = this.honeyCanAvailableWhere(tenantId);
+
+    const [
+      rawLotStockAgg,
+      honeyCanStockAgg,
+      rawLotCount,
+      honeyCanCount,
+      rawInAgg,
+      rawInCount,
+      canInAgg,
+      canInCount,
+    ] = await Promise.all([
+      this.prisma.manufactureRawLot.aggregate({
+        where: { tenantId, status: ManufactureLotStatus.AVAILABLE },
+        _sum: { quantityRemaining: true },
+      }),
+      this.prisma.manufactureHoneyCan.aggregate({
+        where: canWhere,
+        _sum: { netWeightKg: true },
+      }),
+      this.prisma.manufactureRawLot.count({
+        where: { tenantId, status: ManufactureLotStatus.AVAILABLE },
+      }),
+      this.prisma.manufactureHoneyCan.count({ where: canWhere }),
+      this.prisma.manufactureRawLot.aggregate({
+        where: { tenantId, receivedAt: { gte: start, lt: end } },
+        _sum: { quantityReceived: true },
+      }),
+      this.prisma.manufactureRawLot.count({
+        where: { tenantId, receivedAt: { gte: start, lt: end } },
+      }),
+      this.prisma.manufactureHoneyCan.aggregate({
+        where: { tenantId, createdAt: { gte: start, lt: end } },
+        _sum: { netWeightKg: true },
+      }),
+      this.prisma.manufactureHoneyCan.count({
+        where: { tenantId, createdAt: { gte: start, lt: end } },
+      }),
+    ]);
+
+    const roundKg = (n: number) => Math.round(n * 100) / 100;
+    const stockRawLotKg = roundKg(Number(rawLotStockAgg._sum.quantityRemaining ?? 0));
+    const stockHoneyCanKg = roundKg(Number(honeyCanStockAgg._sum.netWeightKg ?? 0));
+    const stockNowKg = roundKg(stockRawLotKg + stockHoneyCanKg);
+    const inRawLotKg = roundKg(Number(rawInAgg._sum.quantityReceived ?? 0));
+    const inHoneyCanKg = roundKg(Number(canInAgg._sum.netWeightKg ?? 0));
+    const inKg = roundKg(inRawLotKg + inHoneyCanKg);
+
+    return {
+      stockNowKg,
+      stockRawLotKg,
+      stockHoneyCanKg,
+      rawLotCount,
+      honeyCanCount,
+      inKg,
+      inRawLotKg,
+      inHoneyCanKg,
+      inRawLotCount: rawInCount,
+      inHoneyCanCount: canInCount,
+    };
+  }
+
+  /** Honey packed at plant (packing runs) — IST calendar period, for command center charts. */
+  async packingOutputSummary(tenantId: string, from: string, to: string) {
+    const fromStr = from.slice(0, 10);
+    const toStr = to.slice(0, 10);
+    const periodDays =
+      Math.round(
+        (parseIstCalendarDate(toStr).getTime() - parseIstCalendarDate(fromStr).getTime()) /
+          86_400_000,
+      ) + 1;
+    const prevTo = addIstCalendarDays(fromStr, -1);
+    const prevFrom = addIstCalendarDays(fromStr, -periodDays);
+
+    const [current, prev, plantFlow] = await Promise.all([
+      this.aggregatePackingRuns(tenantId, fromStr, toStr),
+      this.aggregatePackingRuns(tenantId, prevFrom, prevTo),
+      this.aggregatePlantHoneyFlow(tenantId, fromStr, toStr),
+    ]);
+
+    const prevKg = prev.totalHoneyKg;
+    const deltaPct =
+      prevKg > 0
+        ? Math.round(((current.totalHoneyKg - prevKg) / prevKg) * 1000) / 10
+        : current.totalHoneyKg > 0
+          ? 100
+          : 0;
+
+    const outKg = current.totalHoneyKg;
+    const openingEstimateKg =
+      Math.round((plantFlow.stockNowKg - plantFlow.inKg + outKg) * 100) / 100;
+
+    return {
+      from: fromStr,
+      to: toStr,
+      totalHoneyKg: current.totalHoneyKg,
+      totalBottles: current.totalBottles,
+      runCount: current.runCount,
+      comparedTo: { from: prevFrom, to: prevTo, totalHoneyKg: prevKg },
+      deltaPct,
+      daily: current.daily,
+      plantFlow: {
+        ...plantFlow,
+        outKg,
+        outBottles: current.totalBottles,
+        openingEstimateKg,
+      },
     };
   }
 
@@ -326,10 +777,135 @@ export class ManufacturingService {
       .slice(0, limit);
   }
 
+  private async resolveLegalEntityForRetailBranch(
+    tenantId: string,
+    retailBranchId: string,
+  ): Promise<string | null> {
+    const rb = await this.prisma.manufactureRetailBranch.findFirst({
+      where: { id: retailBranchId, tenantId },
+      select: { branchId: true, warehouseId: true },
+    });
+    if (!rb) return null;
+
+    const branch = await this.prisma.branch.findFirst({
+      where: { id: rb.branchId, tenantId },
+      select: { legalEntityId: true },
+    });
+    if (!rb.warehouseId) return branch?.legalEntityId ?? null;
+
+    const warehouse = await this.prisma.warehouse.findFirst({
+      where: { id: rb.warehouseId, tenantId },
+      select: { legalEntityId: true },
+    });
+    return warehouse?.legalEntityId ?? branch?.legalEntityId ?? null;
+  }
+
+  private async tenantBrandIdsForLegalEntity(
+    tenantId: string,
+    legalEntityId: string,
+  ): Promise<string[]> {
+    const rows = await this.prisma.tenantBrand.findMany({
+      where: { tenantId, legalEntityId, status: EntityStatus.ACTIVE },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  }
+
+  /** Retail outlet godowns tied to identity branches under a GST company. */
+  private async retailOutletWarehouseIdsForLegalEntity(tenantId: string, legalEntityId: string) {
+    const identityIds = await this.prisma.branch.findMany({
+      where: { tenantId, legalEntityId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!identityIds.length) return new Set<string>();
+    const retail = await this.prisma.manufactureRetailBranch.findMany({
+      where: {
+        tenantId,
+        status: 'ACTIVE',
+        branchId: { in: identityIds.map((b) => b.id) },
+      },
+      select: { warehouseId: true },
+    });
+    return new Set(retail.map((r) => r.warehouseId).filter(Boolean) as string[]);
+  }
+
+  private async assertTenantBrand(tenantId: string, tenantBrandId: string) {
+    const brand = await this.prisma.tenantBrand.findFirst({
+      where: { id: tenantBrandId, tenantId, status: EntityStatus.ACTIVE },
+    });
+    if (!brand) throw new BadRequestException('Brand not found');
+    return brand;
+  }
+
+  /** Same display name under the same tenant brand is one SKU line; other brands may reuse the name. */
+  private async assertUniqueProductNameForBrand(
+    tenantId: string,
+    tenantBrandId: string,
+    name: string,
+    excludeProductId?: string,
+  ) {
+    const normalized = name.trim().toLowerCase();
+    if (!normalized) return;
+    const peers = await this.prisma.tenantProduct.findMany({
+      where: {
+        tenantId,
+        tenantBrandId,
+        deletedAt: null,
+        ...(excludeProductId ? { NOT: { id: excludeProductId } } : {}),
+      },
+      select: { id: true, name: true },
+      take: 500,
+    });
+    const dup = peers.find((p) => p.name.trim().toLowerCase() === normalized);
+    if (dup) {
+      throw new BadRequestException(
+        'A product with this name already exists for this brand. Use another name or pick a different brand.',
+      );
+    }
+  }
+
+  private async resolveUniqueTenantProductCode(tenantId: string, baseCode: string): Promise<string> {
+    const normalized = baseCode.trim().slice(0, 50);
+    if (!normalized) throw new BadRequestException('Product code is required');
+    let candidate = normalized;
+    let suffix = 2;
+    while (
+      await this.prisma.tenantProduct.findFirst({
+        where: { tenantId, code: candidate, deletedAt: null },
+        select: { id: true },
+      })
+    ) {
+      candidate = `${normalized.slice(0, 46)}-${suffix++}`.slice(0, 50);
+    }
+    return candidate;
+  }
+
+  private async assertUniqueTenantProductCode(
+    tenantId: string,
+    code: string,
+    excludeProductId?: string,
+  ) {
+    const dup = await this.prisma.tenantProduct.findFirst({
+      where: {
+        tenantId,
+        code: code.trim(),
+        deletedAt: null,
+        ...(excludeProductId ? { NOT: { id: excludeProductId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (dup) {
+      throw new BadRequestException(
+        'Product code already exists for this factory catalog. For another brand, use a brand-prefixed code (e.g. FG-BGO-ROSE-HONEY) or copy from an existing master product.',
+      );
+    }
+  }
+
   async listProducts(
     tenantId: string,
     kind?: ManufactureProductKind,
     rawClass?: string,
+    opts?: { legalEntityId?: string; retailBranchId?: string },
   ) {
     const profiles = await this.prisma.manufactureProductProfile.findMany({
       where: {
@@ -349,14 +925,36 @@ export class ManufacturingService {
       ? profiles.map((p) => p.tenantProductId)
       : null;
 
+    let brandFilter: string[] | null = null;
+    const applyBrandFilter =
+      kind === ManufactureProductKind.FINISHED_GOOD || Boolean(opts?.retailBranchId);
+    if (applyBrandFilter && (opts?.legalEntityId || opts?.retailBranchId)) {
+      const entityId =
+        opts?.legalEntityId ??
+        (opts?.retailBranchId
+          ? await this.resolveLegalEntityForRetailBranch(tenantId, opts.retailBranchId)
+          : null);
+      if (entityId) {
+        brandFilter = await this.tenantBrandIdsForLegalEntity(tenantId, entityId);
+        if (!brandFilter.length) {
+          return { products: [] };
+        }
+      } else {
+        // Branch / company scope requested but entity not mapped — do not leak other brands.
+        return { products: [] };
+      }
+    }
+
     const products = await this.prisma.tenantProduct.findMany({
       where: {
         tenantId,
         deletedAt: null,
         ...(profileIds ? { id: { in: profileIds } } : { isActive: true }),
+        ...(brandFilter ? { tenantBrandId: { in: brandFilter } } : {}),
       },
       include: {
         category: { select: { id: true, name: true } },
+        tenantBrand: { select: { id: true, name: true, code: true, legalEntityId: true } },
         variants: {
           where: { deletedAt: null },
           orderBy: { createdAt: 'asc' },
@@ -394,13 +992,22 @@ export class ManufacturingService {
       code: string;
       name: string;
       description: string | null;
+      imageUrl?: string | null;
+      attributes?: unknown;
       isActive: boolean;
       category?: { id: string; name: string } | null;
+      tenantBrand?: {
+        id: string;
+        name: string;
+        code: string;
+        legalEntityId: string | null;
+      } | null;
       variants: Array<{
         id: string;
         variantName: string;
         sku: string | null;
         barcode: string | null;
+        imageUrl?: string | null;
         netQuantity: unknown;
         mrp: unknown;
         sellingPrice: unknown;
@@ -438,6 +1045,7 @@ export class ManufacturingService {
       variantName: v.variantName,
       sku: v.sku,
       barcode: v.barcode,
+      imageUrl: v.imageUrl ?? null,
       netQuantity: Number(v.netQuantity),
       primaryUom: v.baseUom?.code ?? profile?.primaryUom ?? null,
       mrp: v.mrp ? Number(v.mrp) : null,
@@ -445,6 +1053,10 @@ export class ManufacturingService {
       isActive: v.isActive,
       stockOnHand: variantStock.get(v.id) ?? 0,
       casePacks: casePacksByVariant.get(v.id) ?? [],
+      unitsPerCase: this.resolveUnitsPerCase(
+        casePacksByVariant.get(v.id),
+        profile?.unitsPerCase,
+      ),
       caseLabelPrefix:
         casePacksByVariant.get(v.id)?.find((c) => c.labelPrefix)?.labelPrefix ??
         casePacksByVariant.get(v.id)?.[0]?.labelPrefix ??
@@ -458,6 +1070,8 @@ export class ManufacturingService {
       code: p.code,
       name: p.name,
       description: p.description,
+      imageUrl: p.imageUrl ?? null,
+      videoUrl: readMfgProductVideoUrl(p.attributes),
       isActive: p.isActive,
       categoryId: profile?.categoryId ?? profile?.category?.id ?? null,
       categoryName: profile?.category?.name ?? profile?.categoryLabel ?? null,
@@ -486,6 +1100,10 @@ export class ManufacturingService {
       categoryLabel: profile?.categoryLabel ?? null,
       unitsPerCase: profile?.unitsPerCase ?? null,
       caseLabelPrefix: profile?.caseLabelPrefix ?? null,
+      tenantBrandId: p.tenantBrand?.id ?? null,
+      tenantBrandName: p.tenantBrand?.name ?? null,
+      tenantBrandCode: p.tenantBrand?.code ?? null,
+      legalEntityId: p.tenantBrand?.legalEntityId ?? null,
     };
   }
 
@@ -494,6 +1112,7 @@ export class ManufacturingService {
       where: { id: productId, tenantId, deletedAt: null },
       include: {
         category: { select: { id: true, name: true } },
+        tenantBrand: { select: { id: true, name: true, code: true, legalEntityId: true } },
         variants: {
           where: { deletedAt: null },
           orderBy: { createdAt: 'asc' },
@@ -529,22 +1148,42 @@ export class ManufacturingService {
       where: { deletedAt: null, percentage: 5 },
     });
 
+    let tenantBrandId: string | null = null;
+    if (dto.productKind === ManufactureProductKind.FINISHED_GOOD) {
+      if (!dto.tenantBrandId) {
+        throw new BadRequestException('Brand is required for finished goods');
+      }
+      await this.assertTenantBrand(tenantId, dto.tenantBrandId);
+      tenantBrandId = dto.tenantBrandId;
+      await this.assertUniqueProductNameForBrand(tenantId, tenantBrandId, dto.name);
+    }
+
+    await this.assertUniqueTenantProductCode(tenantId, dto.code.trim());
+
     const bundleVariants = dto.variants?.length ? dto.variants : null;
     const defaultUom = await this.resolveUomByCode(dto.primaryUom ?? 'PCS');
 
+    const usedSkus = new Set<string>();
     const variantCreates = bundleVariants
       ? await Promise.all(
           bundleVariants.map(async (v, idx) => {
             const uom = await this.resolveUomByCode(v.primaryUom ?? dto.primaryUom ?? 'PCS');
             const code = dto.code.trim();
+            let sku = v.sku?.trim() || `${code}-V${idx + 1}`;
+            while (usedSkus.has(sku)) {
+              sku = `${code}-V${idx + 1}-${usedSkus.size + 1}`.slice(0, 50);
+            }
+            usedSkus.add(sku);
             return {
               tenantId,
               variantName: v.variantName.trim(),
-              sku: v.sku?.trim() || `${code}-${idx + 1}`,
+              sku,
+              barcode: v.barcode?.trim() || null,
               baseUomId: uom.id,
               netQuantity: v.netQuantity,
               mrp: v.mrp ?? null,
               sellingPrice: v.sellingPrice ?? dto.sellPrice ?? dto.sellingPrice ?? 0,
+              imageUrl: v.imageUrl?.trim() || null,
               createdBy: userId,
             };
           }),
@@ -568,7 +1207,12 @@ export class ManufacturingService {
         code: dto.code.trim(),
         name: dto.name.trim(),
         description: dto.description?.trim() || null,
+        imageUrl: dto.imageUrl?.trim() || null,
+        attributes: dto.videoUrl?.trim()
+          ? mergeMfgProductAttributes(null, { videoUrl: dto.videoUrl.trim() })
+          : undefined,
         gstRateId: gst?.id,
+        tenantBrandId,
         createdBy: userId,
         variants: { create: variantCreates },
       },
@@ -706,10 +1350,22 @@ export class ManufacturingService {
     if (!product) throw new NotFoundException('Product not found');
 
     if (dto.code && dto.code.trim() !== product.code) {
-      const dup = await this.prisma.tenantProduct.findFirst({
-        where: { tenantId, code: dto.code.trim(), deletedAt: null, NOT: { id: productId } },
-      });
-      if (dup) throw new BadRequestException('Product code already exists');
+      await this.assertUniqueTenantProductCode(tenantId, dto.code.trim(), productId);
+    }
+
+    if (dto.tenantBrandId !== undefined && dto.tenantBrandId !== null) {
+      await this.assertTenantBrand(tenantId, dto.tenantBrandId);
+    }
+
+    const effectiveBrandId = dto.tenantBrandId !== undefined ? dto.tenantBrandId : product.tenantBrandId;
+    const effectiveName = dto.name !== undefined ? dto.name.trim() : product.name;
+    if (effectiveBrandId) {
+      await this.assertUniqueProductNameForBrand(
+        tenantId,
+        effectiveBrandId,
+        effectiveName,
+        productId,
+      );
     }
 
     const updated = await this.prisma.tenantProduct.update({
@@ -718,7 +1374,12 @@ export class ManufacturingService {
         ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+        ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl?.trim() || null } : {}),
+        ...(dto.videoUrl !== undefined
+          ? { attributes: mergeMfgProductAttributes(product.attributes, { videoUrl: dto.videoUrl }) }
+          : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.tenantBrandId !== undefined ? { tenantBrandId: dto.tenantBrandId } : {}),
       },
     });
     return { product: updated };
@@ -759,6 +1420,139 @@ export class ManufacturingService {
     return { ok: true };
   }
 
+  /**
+   * Clone FG master (name, profile, all variations, case packs) to other brands.
+   * Same display name per brand is allowed; product code and SKUs are brand-prefixed.
+   */
+  async cloneFinishedGoodToBrands(
+    tenantId: string,
+    sourceProductId: string,
+    dto: CloneProductToBrandsDto,
+    userId?: string,
+  ) {
+    const source = await this.getProduct(tenantId, sourceProductId);
+    const master = source.product;
+    if (master.productKind !== ManufactureProductKind.FINISHED_GOOD) {
+      throw new BadRequestException('Only finished goods can be copied to other brands');
+    }
+    if (!master.tenantBrandId) {
+      throw new BadRequestException('Source product has no brand — set a brand before copying');
+    }
+
+    const targetIds = [...new Set(dto.tenantBrandIds)].filter((id) => id !== master.tenantBrandId);
+    if (!targetIds.length) {
+      throw new BadRequestException('Pick at least one other brand to copy into');
+    }
+
+    const created: Array<{ brandId: string; brandName: string; productId: string; code: string }> =
+      [];
+    const skipped: Array<{ brandId: string; reason: string }> = [];
+
+    for (const brandId of targetIds) {
+      const brand = await this.assertTenantBrand(tenantId, brandId);
+      const peers = await this.prisma.tenantProduct.findMany({
+        where: { tenantId, tenantBrandId: brandId, deletedAt: null },
+        select: { id: true, name: true },
+        take: 500,
+      });
+      const nameTaken = peers.some(
+        (p) => p.name.trim().toLowerCase() === master.name.trim().toLowerCase(),
+      );
+      if (nameTaken) {
+        skipped.push({
+          brandId,
+          reason: `"${master.name}" already exists for ${brand.name}`,
+        });
+        continue;
+      }
+
+      const code = await this.resolveUniqueTenantProductCode(
+        tenantId,
+        mfgFgProductCodeForBrand(brand.code, master.name),
+      );
+
+      const variants = master.variants?.length
+        ? master.variants
+        : [
+            {
+              variantName: 'Default',
+              netQuantity: 1,
+              primaryUom: master.primaryUom,
+              mrp: master.mrp,
+              sellingPrice: master.sellPrice,
+              casePacks: [] as MfgCasePackView[],
+              caseLabelPrefix: master.caseLabelPrefix,
+            },
+          ];
+
+      const bundle = variants.map((v, idx) => ({
+        variantName: v.variantName,
+        sku: mfgVariantSkuForCode(
+          code,
+          {
+            variantName: v.variantName,
+            netQuantity: Number(v.netQuantity ?? 1),
+            primaryUom: v.primaryUom ?? master.primaryUom,
+          },
+          idx,
+        ),
+        primaryUom: (v.primaryUom ?? master.primaryUom ?? 'PCS') as string,
+        netQuantity: Number(v.netQuantity ?? 1),
+        mrp: v.mrp ?? undefined,
+        sellingPrice: v.sellingPrice ?? undefined,
+        caseLabelPrefix: v.caseLabelPrefix ?? master.caseLabelPrefix ?? undefined,
+        imageUrl: 'imageUrl' in v && v.imageUrl ? v.imageUrl : undefined,
+        casePacks: (v.casePacks ?? []).map((c) => ({
+          caseName: c.caseName,
+          heightCm: c.heightCm ?? undefined,
+          breadthCm: c.breadthCm ?? undefined,
+          lengthCm: c.lengthCm ?? undefined,
+          unitsPerCase: c.unitsPerCase,
+          isDefault: c.isDefault,
+        })),
+      }));
+
+      const createDto: CreateTenantProductDto = {
+        code,
+        name: master.name,
+        description: master.description ?? undefined,
+        imageUrl: master.imageUrl ?? undefined,
+        videoUrl: master.videoUrl ?? undefined,
+        productKind: ManufactureProductKind.FINISHED_GOOD,
+        tenantBrandId: brandId,
+        finishType: master.finishType ?? undefined,
+        categoryId: master.categoryId ?? undefined,
+        categoryLabel: master.categoryLabel ?? undefined,
+        hsnCode: master.hsnCode ?? undefined,
+        gstPercent: master.gstPercent ?? undefined,
+        isGstApplicable: master.isGstApplicable,
+        primaryUom: master.primaryUom ?? undefined,
+        variants: bundle,
+      };
+
+      const result = await this.createProduct(tenantId, createDto, userId);
+      const newId = result.product.id;
+      await this.prisma.tenantProduct.update({
+        where: { id: newId },
+        data: {
+          attributes: mergeMfgProductAttributes(null, {
+            clonedFromProductId: sourceProductId,
+            videoUrl: master.videoUrl ?? null,
+          }),
+        },
+      });
+
+      created.push({
+        brandId,
+        brandName: brand.name,
+        productId: newId,
+        code,
+      });
+    }
+
+    return { created, skipped };
+  }
+
   async upsertProductVariant(
     tenantId: string,
     productId: string,
@@ -789,6 +1583,7 @@ export class ManufacturingService {
           netQuantity: dto.netQuantity ?? Number(existing.netQuantity),
           mrp: dto.mrp ?? existing.mrp,
           sellingPrice: dto.sellingPrice ?? existing.sellingPrice,
+          imageUrl: dto.imageUrl !== undefined ? dto.imageUrl?.trim() || null : existing.imageUrl,
           isActive: dto.isActive ?? existing.isActive,
           updatedBy: userId,
         },
@@ -802,17 +1597,22 @@ export class ManufacturingService {
       return { variant };
     }
 
+    const siblingCount = await this.prisma.tenantProductVariant.count({
+      where: { tenantId, tenantProductId: productId, deletedAt: null },
+    });
+    const autoSku = `${product.code}-V${siblingCount + 1}`;
     const variant = await this.prisma.tenantProductVariant.create({
       data: {
         tenantId,
         tenantProductId: productId,
         variantName: dto.variantName.trim(),
-        sku: dto.sku?.trim() || `${product.code}-V`,
+        sku: dto.sku?.trim() || autoSku,
         barcode: dto.barcode?.trim() || null,
         baseUomId: uom.id,
         netQuantity: dto.netQuantity ?? 1,
         mrp: dto.mrp ?? null,
         sellingPrice: dto.sellingPrice ?? 0,
+        imageUrl: dto.imageUrl?.trim() || null,
         isActive: dto.isActive ?? true,
         createdBy: userId,
       },
@@ -842,8 +1642,12 @@ export class ManufacturingService {
       dto.casePacks,
       dto.caseLabelPrefix,
     );
+    const variantCount = await this.prisma.tenantProductVariant.count({
+      where: { tenantId, tenantProductId: productId, deletedAt: null },
+    });
     const defaultPack = casePacks.find((c) => c.isDefault) ?? casePacks[0];
-    if (defaultPack) {
+    // Single-variant products keep profile in sync; multi-variant uses per-variant case packs
+    if (defaultPack && variantCount <= 1) {
       await this.prisma.manufactureProductProfile.updateMany({
         where: { tenantId, tenantProductId: productId },
         data: { unitsPerCase: defaultPack.unitsPerCase },
@@ -888,8 +1692,10 @@ export class ManufacturingService {
     const specMap = new Map(specs.map((s) => [s.bomId, s]));
 
     const productIds = new Set<string>();
+    const variantIds = new Set<string>();
     for (const b of boms) {
       productIds.add(b.finishedProductId);
+      if (b.finishedVariantId) variantIds.add(b.finishedVariantId);
       for (const l of b.lines) productIds.add(l.componentProductId);
     }
     for (const s of specs) {
@@ -900,9 +1706,24 @@ export class ManufacturingService {
 
     const products = await this.prisma.tenantProduct.findMany({
       where: { id: { in: [...productIds] } },
-      select: { id: true, code: true, name: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        imageUrl: true,
+        tenantBrandId: true,
+        tenantBrand: { select: { id: true, name: true, code: true } },
+      },
     });
     const productMap = new Map(products.map((p) => [p.id, p]));
+
+    const variants = variantIds.size
+      ? await this.prisma.tenantProductVariant.findMany({
+          where: { id: { in: [...variantIds] } },
+          select: { id: true, variantName: true, sku: true },
+        })
+      : [];
+    const variantMap = new Map(variants.map((v) => [v.id, v]));
 
     return {
       boms: boms.map((b) => {
@@ -910,6 +1731,9 @@ export class ManufacturingService {
         return {
           ...b,
           finishedProduct: productMap.get(b.finishedProductId),
+          finishedVariant: b.finishedVariantId
+            ? variantMap.get(b.finishedVariantId) ?? null
+            : null,
           honeySpec: spec
             ? {
                 rawHoneyName: spec.rawHoneyName,
@@ -938,6 +1762,19 @@ export class ManufacturingService {
   }
 
   async createBom(tenantId: string, dto: CreateBomDto) {
+    const variant = await this.prisma.tenantProductVariant.findFirst({
+      where: {
+        id: dto.finishedVariantId,
+        tenantId,
+        tenantProductId: dto.finishedProductId,
+        deletedAt: null,
+        isActive: true,
+      },
+    });
+    if (!variant) {
+      throw new BadRequestException('Finished good variation not found for this product');
+    }
+
     const fgProfile = await this.prisma.manufactureProductProfile.findUnique({
       where: {
         tenantId_tenantProductId: {
@@ -951,7 +1788,7 @@ export class ManufacturingService {
     }
 
     const latest = await this.prisma.manufactureBom.findFirst({
-      where: { tenantId, finishedProductId: dto.finishedProductId },
+      where: { tenantId, finishedVariantId: dto.finishedVariantId },
       orderBy: { version: 'desc' },
     });
     const version = (latest?.version ?? 0) + 1;
@@ -960,6 +1797,7 @@ export class ManufacturingService {
       data: {
         tenantId,
         finishedProductId: dto.finishedProductId,
+        finishedVariantId: dto.finishedVariantId,
         version,
         name: dto.name?.trim() || null,
         lines: {
@@ -1404,17 +2242,135 @@ export class ManufacturingService {
       take: limit,
     });
     return {
-      purchases: purchases.map((p) => ({
-        id: p.id,
-        purchaseNo: p.purchaseNo,
-        supplierName: p.supplierName,
-        invoiceDate: p.invoiceDate,
-        subtotal: Number(p.subtotal),
-        taxAmount: Number(p.taxAmount),
-        grandTotal: Number(p.grandTotal),
-        lineCount: p.lines.length,
-      })),
+      purchases: purchases.map((p) => {
+        const meta = parseProcurementMeta(p.notes);
+        return {
+          id: p.id,
+          purchaseNo: p.purchaseNo,
+          supplierId: p.supplierId,
+          supplierName: p.supplierName,
+          externalInvoiceNo: p.externalInvoiceNo,
+          invoiceDate: p.invoiceDate,
+          subtotal: Number(p.subtotal),
+          taxAmount: Number(p.taxAmount),
+          grandTotal: Number(p.grandTotal),
+          lineCount: p.lines.length,
+          source: p.source,
+          status: p.status,
+          paymentTiming: meta?.paymentTiming ?? null,
+          paymentMode: meta?.paymentMode ?? null,
+          dueDate: meta?.dueDate ?? null,
+          balanceDue: meta?.balanceDue ?? null,
+          approvalStatus: meta?.approvalStatus ?? 'POSTED',
+          documentUrl: meta?.documentUrl ?? null,
+          ocrConfidence: meta?.ocrConfidence ?? null,
+        };
+      }),
     };
+  }
+
+  async listProcurementDuePayables(tenantId: string) {
+    const purchases = await this.prisma.purchaseInvoice.findMany({
+      where: { tenantId, status: 'CONFIRMED' },
+      orderBy: { invoiceDate: 'desc' },
+      take: 200,
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    const rows = purchases
+      .map((p) => {
+        const meta = parseProcurementMeta(p.notes);
+        if (!meta || meta.paymentTiming !== 'CREDIT') return null;
+        const balance = meta.balanceDue ?? Number(p.grandTotal) - (meta.amountPaid ?? 0);
+        if (balance <= 0.01) return null;
+        const dueDate = meta.dueDate ?? addDaysIso(p.invoiceDate, meta.creditDays ?? 0);
+        const overdueDays =
+          dueDate < today
+            ? Math.floor((Date.parse(today) - Date.parse(dueDate)) / 86400000)
+            : 0;
+        return {
+          purchaseId: p.id,
+          purchaseNo: p.purchaseNo,
+          supplierId: p.supplierId,
+          supplierName: p.supplierName,
+          invoiceDate: p.invoiceDate,
+          dueDate,
+          grandTotal: Number(p.grandTotal),
+          balanceDue: balance,
+          overdueDays,
+          reminderStatus: overdueDays > 0 ? 'OVERDUE' : dueDate === today ? 'DUE_TODAY' : 'UPCOMING',
+        };
+      })
+      .filter(Boolean);
+    return {
+      summary: {
+        count: rows.length,
+        totalDue: rows.reduce((s, r) => s + (r?.balanceDue ?? 0), 0),
+        overdueCount: rows.filter((r) => (r?.overdueDays ?? 0) > 0).length,
+      },
+      rows,
+    };
+  }
+
+  async approveProcurement(tenantId: string, purchaseId: string, userId?: string) {
+    const purchase = await this.prisma.purchaseInvoice.findFirst({
+      where: { id: purchaseId, tenantId },
+      include: { lines: { orderBy: { sortOrder: 'asc' } } },
+    });
+    if (!purchase) throw new NotFoundException('Purchase not found');
+    const meta = parseProcurementMeta(purchase.notes);
+    if (!meta || meta.approvalStatus !== 'PENDING_VERIFY') {
+      throw new BadRequestException('Purchase is not pending verification');
+    }
+
+    const warehouseId = purchase.warehouseId;
+    if (!warehouseId) throw new BadRequestException('Warehouse missing on purchase');
+
+    const resolvedLines = purchase.lines.map((line, i) => ({
+      tenantProductVariantId: line.tenantProductVariantId!,
+      productName: line.productName,
+      quantity: Number(line.quantity),
+      uom: line.uom ?? undefined,
+      rate: Number(line.rate),
+      amount: Number(line.amount),
+      sortOrder: i,
+    }));
+
+    const lotIds = await this.postProcurementStockAndLedger(
+      tenantId,
+      {
+        supplierId: purchase.supplierId,
+        supplierName: purchase.supplierName,
+        invoiceDate: purchase.invoiceDate,
+        warehouseId,
+        purchaseId: purchase.id,
+        purchaseNo: purchase.purchaseNo,
+        grandTotal: Number(purchase.grandTotal),
+        meta: {
+          ...meta,
+          approvalStatus: 'POSTED',
+          verifiedBy: userId ?? null,
+          verifiedAt: new Date().toISOString(),
+        },
+      },
+      resolvedLines,
+      userId,
+    );
+
+    await this.saveVendorOcrFormatHint(tenantId, purchase.supplierId, purchase.supplierName, meta);
+
+    await this.prisma.purchaseInvoice.update({
+      where: { id: purchase.id },
+      data: {
+        notes: buildProcurementNotes(userNotesFromProcurementNotes(purchase.notes), {
+          ...meta,
+          approvalStatus: 'POSTED',
+          verifiedBy: userId ?? null,
+          verifiedAt: new Date().toISOString(),
+        }),
+      },
+    });
+
+    return { purchaseId: purchase.id, purchaseNo: purchase.purchaseNo, rawLotIds: lotIds, approved: true };
   }
 
   async createProcurement(tenantId: string, dto: CreateProcurementDto, userId?: string) {
@@ -1425,10 +2381,18 @@ export class ManufacturingService {
     const gstPct = dto.gstPercent ?? Number(settings?.defaultGstPercent ?? 18);
 
     let supplierName = dto.supplierName?.trim() ?? null;
+    let creditDays = dto.creditDays ?? 0;
     if (dto.supplierId) {
       const supplier = await this.purchaseRepository.findSupplier(tenantId, dto.supplierId);
       if (!supplier) throw new NotFoundException('Supplier not found');
       supplierName = supplier.displayName;
+      if (dto.creditDays === undefined) {
+        const partner = await this.prisma.businessPartner.findFirst({
+          where: { id: dto.supplierId, tenantId, deletedAt: null },
+          select: { paymentTermsDays: true },
+        });
+        creditDays = partner?.paymentTermsDays ?? 0;
+      }
     }
 
     const invoiceDate = new Date(dto.invoiceDate);
@@ -1471,6 +2435,28 @@ export class ManufacturingService {
     const datePart = dto.invoiceDate.replace(/-/g, '');
     const purchaseNo = `PI-${datePart}-${String(count + 1).padStart(4, '0')}`;
 
+    const paymentTiming = dto.paymentTiming ?? 'PAID';
+    const amountPaid =
+      paymentTiming === 'PAID' ? grandTotal : Math.min(grandTotal, dto.amountPaid ?? 0);
+    const balanceDue = paymentTiming === 'CREDIT' ? grandTotal - amountPaid : 0;
+    const needsApproval =
+      dto.requiresApproval === true ||
+      (dto.entrySource === 'AI_SCAN' && (dto.ocrConfidence ?? 1) < 0.85);
+
+    const meta = {
+      paymentTiming,
+      paymentMode: paymentTiming === 'PAID' ? dto.paymentMode ?? 'BANK' : null,
+      creditDays: paymentTiming === 'CREDIT' ? creditDays : null,
+      dueDate: paymentTiming === 'CREDIT' ? addDaysIso(invoiceDate, creditDays) : null,
+      amountPaid,
+      balanceDue,
+      approvalStatus: needsApproval ? 'PENDING_VERIFY' as const : 'POSTED' as const,
+      documentUrl: dto.documentUrl ?? null,
+      ocrConfidence: dto.ocrConfidence ?? null,
+      vendorGstin: dto.supplierGstin?.trim() || null,
+      vendorFormatKey: dto.supplierGstin?.trim() || supplierName || null,
+    };
+
     const purchase = await this.purchaseRepository.createPurchase({
       tenantId,
       branchId: warehouse.branchId,
@@ -1480,10 +2466,11 @@ export class ManufacturingService {
       supplierName,
       externalInvoiceNo: dto.invoiceNo?.trim() ?? null,
       invoiceDate,
-      source: PurchaseSource.MANUAL,
+      source: dto.entrySource === 'AI_SCAN' ? PurchaseSource.AI_SCAN : PurchaseSource.MANUAL,
       subtotal,
       taxAmount,
       grandTotal,
+      notes: buildProcurementNotes(dto.notes, meta),
       createdBy: userId,
       lines: resolvedLines.map((l) => ({
         tenantProductVariantId: l.tenantProductVariantId,
@@ -1496,6 +2483,66 @@ export class ManufacturingService {
       })),
     });
 
+    let lotIds: string[] = [];
+    if (!needsApproval) {
+      lotIds = await this.postProcurementStockAndLedger(
+        tenantId,
+        {
+          supplierId: dto.supplierId ?? null,
+          supplierName,
+          invoiceDate,
+          warehouseId: dto.warehouseId,
+          purchaseId: purchase.id,
+          purchaseNo,
+          grandTotal,
+          meta,
+        },
+        resolvedLines,
+        userId,
+      );
+      if (dto.entrySource === 'AI_SCAN') {
+        await this.saveVendorOcrFormatHint(tenantId, dto.supplierId ?? null, supplierName, meta);
+      }
+    }
+
+    return {
+      purchaseId: purchase.id,
+      purchaseNo: purchase.purchaseNo,
+      subtotal,
+      taxAmount,
+      grandTotal,
+      gstPercent: gstPct,
+      rawLotIds: lotIds,
+      approvalStatus: meta.approvalStatus,
+      paymentTiming: meta.paymentTiming,
+      dueDate: meta.dueDate,
+      balanceDue: meta.balanceDue,
+    };
+  }
+
+  private async postProcurementStockAndLedger(
+    tenantId: string,
+    ctx: {
+      supplierId: string | null;
+      supplierName: string | null;
+      invoiceDate: Date;
+      warehouseId: string;
+      purchaseId: string;
+      purchaseNo: string;
+      grandTotal: number;
+      meta: import('./manufacturing-procurement-meta.util').ProcurementPurchaseMeta;
+    },
+    resolvedLines: Array<{
+      tenantProductVariantId: string;
+      productName: string;
+      quantity: number;
+      uom?: string;
+      rate: number;
+      amount: number;
+      sortOrder: number;
+    }>,
+    userId?: string,
+  ) {
     const lotIds: string[] = [];
     const lotCount = await this.prisma.manufactureRawLot.count({ where: { tenantId } });
     let lotSeq = lotCount;
@@ -1517,10 +2564,10 @@ export class ManufacturingService {
           tenantId,
           lotNo,
           sourceType: ManufactureSourceType.EXTERNAL_SUPPLIER,
-          supplierId: dto.supplierId ?? null,
+          supplierId: ctx.supplierId,
           productId: variant.tenantProduct.id,
           variantId: line.tenantProductVariantId,
-          warehouseId: dto.warehouseId,
+          warehouseId: ctx.warehouseId,
           quantityReceived: line.quantity,
           quantityRemaining: line.quantity,
           unitCost: line.rate,
@@ -1533,29 +2580,96 @@ export class ManufacturingService {
 
       await this.inventory.postPurchaseIn({
         tenantId,
-        warehouseId: dto.warehouseId,
+        warehouseId: ctx.warehouseId,
         variantId: line.tenantProductVariantId,
         quantityIn: line.quantity,
-        entryDate: invoiceDate,
+        entryDate: ctx.invoiceDate,
         unitCost: line.rate,
         rawLotId: lot.id,
-        notes: `Purchase ${purchaseNo} lot ${lotNo}`,
+        notes: `Purchase ${ctx.purchaseNo} lot ${lotNo}`,
         createdBy: userId,
       });
     }
 
-    return {
-      purchaseId: purchase.id,
-      purchaseNo: purchase.purchaseNo,
-      subtotal,
-      taxAmount,
-      grandTotal,
-      gstPercent: gstPct,
-      rawLotIds: lotIds,
-    };
+    if (ctx.supplierId) {
+      await this.procureV2.postVendorPayable(
+        tenantId,
+        ctx.supplierId,
+        {
+          amount: ctx.grandTotal,
+          refType: 'PURCHASE',
+          refId: ctx.purchaseId,
+          refNo: ctx.purchaseNo,
+          notes: `Purchase ${ctx.purchaseNo}${ctx.meta.dueDate ? ` · due ${ctx.meta.dueDate}` : ''}`,
+          entryDate: ctx.invoiceDate,
+        },
+        userId,
+      );
+
+      const paidNow = ctx.meta.amountPaid ?? 0;
+      if (paidNow > 0) {
+        await this.procureV2.recordPartnerPayment(
+          tenantId,
+          {
+            partnerId: ctx.supplierId,
+            amount: paidNow,
+            notes: `Payment on ${ctx.purchaseNo} via ${ctx.meta.paymentMode ?? 'BANK'}`,
+            entryDate: ctx.invoiceDate.toISOString().slice(0, 10),
+          },
+          userId,
+        );
+      }
+    }
+
+    return lotIds;
   }
 
-  async listInventory(tenantId: string, kind?: ManufactureProductKind) {
+  private async saveVendorOcrFormatHint(
+    tenantId: string,
+    supplierId: string | null,
+    supplierName: string | null,
+    meta: import('./manufacturing-procurement-meta.util').ProcurementPurchaseMeta,
+  ) {
+    const key = meta.vendorFormatKey ?? supplierId ?? supplierName;
+    if (!key) return;
+    const settings = await this.prisma.manufactureSettings.findUnique({ where: { tenantId } });
+    const financeConfig =
+      settings?.financeConfig && typeof settings.financeConfig === 'object'
+        ? { ...(settings.financeConfig as Record<string, unknown>) }
+        : {};
+    const vendors =
+      financeConfig.procurementOcrVendors && typeof financeConfig.procurementOcrVendors === 'object'
+        ? { ...(financeConfig.procurementOcrVendors as Record<string, unknown>) }
+        : {};
+    vendors[key] = {
+      supplierId,
+      supplierName,
+      vendorGstin: meta.vendorGstin,
+      lastVerifiedAt: new Date().toISOString(),
+      sampleCount: Number((vendors[key] as { sampleCount?: number })?.sampleCount ?? 0) + 1,
+    };
+    financeConfig.procurementOcrVendors = vendors;
+    if (!settings) return;
+    await this.prisma.manufactureSettings.update({
+      where: { tenantId },
+      data: { financeConfig: financeConfig as Prisma.InputJsonValue },
+    });
+  }
+
+  async listInventory(
+    tenantId: string,
+    kind?: ManufactureProductKind,
+    opts?: {
+      legalEntityId?: string;
+      tenantBrandId?: string;
+      retailBranchId?: string;
+      locationScope?: 'all' | 'factory' | 'outlet';
+      salesDays?: number;
+    },
+  ) {
+    const locationScope = opts?.locationScope ?? 'all';
+    const salesDays = opts?.salesDays ?? 1;
+
     const profiles = await this.prisma.manufactureProductProfile.findMany({
       where: {
         tenantId,
@@ -1574,12 +2688,26 @@ export class ManufacturingService {
       };
     }
 
-    const productIds = profiles.map((p) => p.tenantProductId);
+    let productIds = profiles.map((p) => p.tenantProductId);
     const profileMap = new Map(profiles.map((p) => [p.tenantProductId, p]));
 
+    let brandFilterIds: string[] | null = null;
+    if (opts?.tenantBrandId) {
+      brandFilterIds = [opts.tenantBrandId];
+    } else if (opts?.legalEntityId) {
+      const entityBrands = await this.tenantBrandIdsForLegalEntity(tenantId, opts.legalEntityId);
+      if (entityBrands.length > 0) brandFilterIds = entityBrands;
+    }
+
     const products = await this.prisma.tenantProduct.findMany({
-      where: { tenantId, id: { in: productIds }, deletedAt: null },
+      where: {
+        tenantId,
+        id: { in: productIds },
+        deletedAt: null,
+        ...(brandFilterIds?.length ? { tenantBrandId: { in: brandFilterIds } } : {}),
+      },
       include: {
+        tenantBrand: { select: { id: true, name: true, code: true, legalEntityId: true } },
         variants: {
           where: { deletedAt: null, isActive: true },
           orderBy: { createdAt: 'asc' },
@@ -1588,13 +2716,77 @@ export class ManufacturingService {
       orderBy: { name: 'asc' },
     });
 
+    productIds = products.map((p) => p.id);
     const allVariantIds = products.flatMap((p) => p.variants.map((v) => v.id));
+
+    let branchOutletWarehouseId: string | null = null;
+    if (opts?.retailBranchId) {
+      const branch = await this.prisma.manufactureRetailBranch.findFirst({
+        where: { id: opts.retailBranchId, tenantId },
+        select: { warehouseId: true },
+      });
+      branchOutletWarehouseId = branch?.warehouseId ?? null;
+    }
+
+    const outletWarehouseIdsForEntity = opts?.legalEntityId
+      ? await this.retailOutletWarehouseIdsForLegalEntity(tenantId, opts.legalEntityId)
+      : null;
 
     const warehouses = await this.prisma.warehouse.findMany({
       where: { tenantId, deletedAt: null },
-      select: { id: true, name: true, code: true },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        warehouseKind: true,
+        legalEntityId: true,
+      },
     });
-    const warehouseMap = new Map(warehouses.map((w) => [w.id, w.name]));
+
+    const warehouseAllowed = (w: {
+      id: string;
+      warehouseKind: string;
+      legalEntityId: string | null;
+    }) => {
+      if (branchOutletWarehouseId) {
+        return w.id === branchOutletWarehouseId;
+      }
+      if (opts?.legalEntityId) {
+        if (w.legalEntityId && w.legalEntityId !== opts.legalEntityId) return false;
+        if (
+          w.warehouseKind === 'BRANCH_STORE' &&
+          !w.legalEntityId &&
+          outletWarehouseIdsForEntity &&
+          !outletWarehouseIdsForEntity.has(w.id)
+        ) {
+          return false;
+        }
+      }
+      if (locationScope === 'factory') {
+        return w.warehouseKind === 'FACTORY' || w.warehouseKind === 'DEPOT';
+      }
+      if (locationScope === 'outlet') {
+        return w.warehouseKind === 'BRANCH_STORE';
+      }
+      return true;
+    };
+
+    const allowedWarehouseIds = new Set(
+      warehouses.filter((w) => warehouseAllowed(w)).map((w) => w.id),
+    );
+
+    const warehouseMap = new Map(
+      warehouses.map((w) => [
+        w.id,
+        { name: w.name, kind: w.warehouseKind, legalEntityId: w.legalEntityId },
+      ]),
+    );
+
+    const salesQtyByVariant = await this.inventorySalesQtyByVariant(tenantId, allVariantIds, {
+      salesDays,
+      retailBranchId: opts?.retailBranchId,
+      legalEntityId: opts?.legalEntityId,
+    });
 
     const balances =
       allVariantIds.length > 0
@@ -1605,6 +2797,7 @@ export class ManufacturingService {
 
     const balanceByVariant = new Map<string, Array<{ warehouseId: string; qty: number }>>();
     for (const b of balances) {
+      if (!allowedWarehouseIds.has(b.warehouseId)) continue;
       const rows = balanceByVariant.get(b.tenantProductVariantId) ?? [];
       rows.push({ warehouseId: b.warehouseId, qty: Number(b.quantityOnHand) });
       balanceByVariant.set(b.tenantProductVariantId, rows);
@@ -1617,22 +2810,81 @@ export class ManufacturingService {
               tenantId,
               productId: { in: productIds },
               quantityRemaining: { gt: 0 },
+              status: 'RELEASED',
             },
-            orderBy: { producedAt: 'desc' },
+            orderBy: [{ producedAt: 'asc' }, { createdAt: 'asc' }],
           })
         : [];
 
+    const batchIds = batches.map((b) => b.id);
+    const outboundPcsByBatch =
+      batchIds.length > 0
+        ? await sumOutboundPcsByProductionBatch(this.prisma, tenantId, batchIds)
+        : new Map<string, number>();
+    const packingRuns =
+      batchIds.length > 0
+        ? await this.prisma.manufacturePackingRun.findMany({
+            where: { tenantId, productionBatchId: { in: batchIds } },
+            include: { tankLot: { select: { lotNo: true, expiryDate: true } } },
+            orderBy: { packedAt: 'desc' },
+          })
+        : [];
+    const batchMeta = new Map<string, { lotNo: string | null; expiryDate: string | null }>();
+    for (const run of packingRuns) {
+      if (!run.productionBatchId || batchMeta.has(run.productionBatchId)) continue;
+      batchMeta.set(run.productionBatchId, {
+        lotNo: run.tankLot?.lotNo ?? null,
+        expiryDate: run.tankLot?.expiryDate?.toISOString().slice(0, 10) ?? null,
+      });
+    }
+
+    const casePacksByVariant = await this.fetchCasePacksByVariantIds(tenantId, allVariantIds);
+
     const items = products.map((p) => {
       const profile = profileMap.get(p.id);
-      const unitsPerCase = profile?.unitsPerCase && profile.unitsPerCase > 0
-        ? profile.unitsPerCase
-        : 12;
+      const productUnitsPerCase = this.resolveUnitsPerCase(undefined, profile?.unitsPerCase);
 
       const variants = p.variants.map((v) => {
+        const variantUnitsPerCase = this.resolveUnitsPerCase(
+          casePacksByVariant.get(v.id),
+          profile?.unitsPerCase,
+        );
         const whRows = balanceByVariant.get(v.id) ?? [];
+        let factoryStockOnHand = 0;
+        let outletStockOnHand = 0;
+        for (const r of whRows) {
+          const meta = warehouseMap.get(r.warehouseId);
+          const kind = meta?.kind ?? 'FACTORY';
+          if (kind === 'BRANCH_STORE') outletStockOnHand += r.qty;
+          else if (kind === 'FACTORY' || kind === 'DEPOT') factoryStockOnHand += r.qty;
+        }
         const stockOnHand = whRows.reduce((s, r) => s + r.qty, 0);
-        const fullCases = Math.floor(stockOnHand / unitsPerCase);
-        const looseUnits = stockOnHand % unitsPerCase;
+        const fullCases = Math.floor(stockOnHand / variantUnitsPerCase);
+        const looseUnits = stockOnHand % variantUnitsPerCase;
+        const salesQty = salesQtyByVariant.get(v.id) ?? 0;
+        const fifoBatch =
+          batches.find((b) => b.variantId === v.id) ??
+          batches.find((b) => b.productId === p.id);
+        const fifoMeta = fifoBatch ? batchMeta.get(fifoBatch.id) : undefined;
+        const releasedBatches = batches
+          .filter((b) => b.variantId === v.id)
+          .map((b) => {
+            const meta = batchMeta.get(b.id);
+            const quantityRemaining = effectiveBatchRemainingPcs(
+              Number(b.quantityProduced),
+              Number(b.quantityRemaining),
+              outboundPcsByBatch.get(b.id) ?? 0,
+            );
+            return {
+              productionBatchId: b.id,
+              batchNo: b.batchNo,
+              warehouseId: b.warehouseId,
+              lotNo: meta?.lotNo?.trim() || null,
+              expiryDate: meta?.expiryDate ?? null,
+              quantityRemaining,
+            };
+          })
+          .filter((b) => b.quantityRemaining > 0);
         return {
           variantId: v.id,
           variantName: v.variantName,
@@ -1641,22 +2893,44 @@ export class ManufacturingService {
           netQuantity: Number(v.netQuantity),
           mrp: v.mrp ? Number(v.mrp) : null,
           sellingPrice: v.sellingPrice ? Number(v.sellingPrice) : null,
+          unitsPerCase: variantUnitsPerCase,
           stockOnHand,
+          factoryStockOnHand,
+          outletStockOnHand,
+          salesQty,
           fullCases,
           looseUnits,
-          byWarehouse: whRows.map((r) => ({
-            warehouseId: r.warehouseId,
-            warehouseName: warehouseMap.get(r.warehouseId) ?? 'Warehouse',
-            qty: r.qty,
-            fullCases: Math.floor(r.qty / unitsPerCase),
-            looseUnits: r.qty % unitsPerCase,
-          })),
+          releasedBatches,
+          fifoLot: fifoBatch
+            ? {
+                productionBatchId: fifoBatch.id,
+                batchNo: fifoBatch.batchNo,
+                lotNo: fifoMeta?.lotNo?.trim() || null,
+                expiryDate: fifoMeta?.expiryDate ?? null,
+                quantityRemaining: effectiveBatchRemainingPcs(
+                  Number(fifoBatch.quantityProduced),
+                  Number(fifoBatch.quantityRemaining),
+                  outboundPcsByBatch.get(fifoBatch.id) ?? 0,
+                ),
+              }
+            : null,
+          byWarehouse: whRows.map((r) => {
+            const meta = warehouseMap.get(r.warehouseId);
+            return {
+              warehouseId: r.warehouseId,
+              warehouseName: meta?.name ?? 'Warehouse',
+              warehouseKind: meta?.kind ?? null,
+              qty: r.qty,
+              fullCases: Math.floor(r.qty / variantUnitsPerCase),
+              looseUnits: r.qty % variantUnitsPerCase,
+            };
+          }),
         };
       });
 
       const stockOnHand = variants.reduce((s, v) => s + v.stockOnHand, 0);
-      const fullCases = Math.floor(stockOnHand / unitsPerCase);
-      const looseUnits = stockOnHand % unitsPerCase;
+      const fullCases = variants.reduce((s, v) => s + v.fullCases, 0);
+      const looseUnits = variants.reduce((s, v) => s + v.looseUnits, 0);
 
       const productBatches = batches
         .filter((b) => b.productId === p.id)
@@ -1665,10 +2939,11 @@ export class ManufacturingService {
           return {
             id: b.id,
             batchNo: b.batchNo,
+            variantId: b.variantId,
             quantityRemaining: rem,
             unitCost: b.unitCost ? Number(b.unitCost) : null,
-            fullCases: Math.floor(rem / unitsPerCase),
-            looseUnits: rem % unitsPerCase,
+            fullCases: Math.floor(rem / productUnitsPerCase),
+            looseUnits: rem % productUnitsPerCase,
             producedAt: b.producedAt,
           };
         });
@@ -1677,11 +2952,15 @@ export class ManufacturingService {
         productId: p.id,
         code: p.code,
         name: p.name,
+        tenantBrandId: p.tenantBrand?.id ?? null,
+        tenantBrandName: p.tenantBrand?.name ?? null,
+        tenantBrandCode: p.tenantBrand?.code ?? null,
+        legalEntityId: p.tenantBrand?.legalEntityId ?? null,
         productKind: profile?.productKind ?? ManufactureProductKind.TRADING,
         categoryId: profile?.categoryId ?? null,
         categoryName: profile?.category?.name ?? profile?.categoryLabel ?? null,
         categoryCode: profile?.category?.code ?? null,
-        unitsPerCase,
+        unitsPerCase: productUnitsPerCase,
         caseLabelPrefix: profile?.caseLabelPrefix ?? null,
         finishType: profile?.finishType ?? null,
         hsnCode: profile?.hsnCode ?? null,
@@ -1705,10 +2984,66 @@ export class ManufacturingService {
         totalUnits,
         totalCases,
         totalLoose,
+        salesDays,
+        locationScope,
       },
-      warehouses,
+      warehouses: warehouses.map((w) => ({
+        id: w.id,
+        name: w.name,
+        code: w.code,
+        warehouseKind: w.warehouseKind,
+        legalEntityId: w.legalEntityId,
+      })),
       items,
     };
+  }
+
+  private async inventorySalesQtyByVariant(
+    tenantId: string,
+    variantIds: string[],
+    opts: {
+      salesDays: number;
+      retailBranchId?: string;
+      legalEntityId?: string;
+    },
+  ): Promise<Map<string, number>> {
+    const map = new Map<string, number>();
+    if (!variantIds.length) return map;
+
+    const endDay = istCalendarDate();
+    const startDay = addIstCalendarDays(endDay, -(opts.salesDays - 1));
+    const startDate = dbDateFromIstCalendar(startDay);
+    const endDate = dbDateFromIstCalendar(endDay);
+
+    const bills = await this.prisma.manufactureSupplyBill.findMany({
+      where: {
+        tenantId,
+        status: { not: 'CANCELLED' },
+        billDate: { gte: startDate, lte: endDate },
+        ...(opts.retailBranchId
+          ? { retailBranchId: opts.retailBranchId }
+          : { saleChannel: { in: ['RETAIL', 'RETAIL_BRANCH'] } }),
+        ...(opts.legalEntityId && !opts.retailBranchId
+          ? { legalEntityId: opts.legalEntityId }
+          : {}),
+      },
+      select: {
+        lines: {
+          where: { tenantProductVariantId: { in: variantIds } },
+          select: { tenantProductVariantId: true, quantity: true, freeQty: true },
+        },
+      },
+    });
+
+    for (const bill of bills) {
+      for (const line of bill.lines) {
+        const qty =
+          Number(line.quantity) + Number(line.freeQty ?? 0);
+        const prev = map.get(line.tenantProductVariantId) ?? 0;
+        map.set(line.tenantProductVariantId, prev + qty);
+      }
+    }
+    return map;
   }
 
   async listProductCategories(tenantId: string, productKind?: ManufactureProductKind) {
@@ -1937,6 +3272,17 @@ export class ManufacturingService {
     return Number(bal?.quantityOnHand ?? 0);
   }
 
+  private resolveUnitsPerCase(
+    casePacks: MfgCasePackView[] | undefined,
+    profileFallback?: number | null,
+  ): number {
+    const fromPack =
+      casePacks?.find((c) => c.isDefault)?.unitsPerCase ?? casePacks?.[0]?.unitsPerCase;
+    if (fromPack && fromPack > 0) return fromPack;
+    if (profileFallback && profileFallback > 0) return profileFallback;
+    return 12;
+  }
+
   private mapCasePackRow(row: {
     id: string;
     caseName: string;
@@ -2009,13 +3355,43 @@ export class ManufacturingService {
     return created.map((r) => this.mapCasePackRow(r));
   }
 
+  private normalizeUomCode(code: string): string {
+    const raw = code.trim().toUpperCase();
+    const aliases: Record<string, string> = {
+      GMS: 'GM',
+      GRAM: 'GM',
+      GRAMS: 'GM',
+      KGS: 'KG',
+      KILOGRAM: 'KG',
+      LITRE: 'LTR',
+      LITER: 'LTR',
+      PIECE: 'PCS',
+      PIECES: 'PCS',
+      UNIT: 'UNT',
+      UNITS: 'UNT',
+      NUMBER: 'NOS',
+      NUMBERS: 'NOS',
+      BOTTLE: 'BTL',
+      BOTEL: 'BTL',
+      BOTTLES: 'BTL',
+      PACKET: 'PAC',
+      PACKETS: 'PAC',
+      PKT: 'PAC',
+      CTN: 'CARTON',
+      CARTON: 'CARTON',
+    };
+    return aliases[raw] ?? raw;
+  }
+
   private async resolveUomByCode(code: string) {
-    const normalized = code.trim().toUpperCase() === 'GMS' ? 'GM' : code.trim().toUpperCase();
+    const normalized = this.normalizeUomCode(code);
     const uom = await this.prisma.unitOfMeasure.findFirst({
       where: { code: normalized, deletedAt: null, isActive: true },
     });
     if (!uom) {
-      throw new BadRequestException(`UOM "${code}" not found — run db:seed`);
+      throw new BadRequestException(
+        `UOM "${code}" not found — pick from the list (PCS, BTL, JAR, KG…) or run pnpm db:seed`,
+      );
     }
     return uom;
   }

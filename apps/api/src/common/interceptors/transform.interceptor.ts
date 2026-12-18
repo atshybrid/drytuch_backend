@@ -8,7 +8,14 @@ export class TransformInterceptor<T> implements NestInterceptor<T, ApiResponse<T
   intercept(_context: ExecutionContext, next: CallHandler): Observable<ApiResponse<T>> {
     return next.handle().pipe(
       map((data) => {
-        if (data && typeof data === 'object' && 'success' in data) {
+        // Only pass through envelopes that match ApiResponse — not domain DTOs with a `success` flag.
+        if (
+          data &&
+          typeof data === 'object' &&
+          'success' in data &&
+          'data' in data &&
+          'message' in data
+        ) {
           return data as ApiResponse<T>;
         }
         return {

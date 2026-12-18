@@ -1,0 +1,27 @@
+---
+description: Production React Native / Expo mobile work (Gumasta apps/mobile)
+globs: apps/mobile/**/*
+alwaysApply: false
+---
+
+# React Native production bar (apps/mobile)
+
+Before coding: inspect package.json, navigation, theme, existing `components/ui`, Paper setup, and `@gumasta/mobile-api`.
+
+## UI stack
+- **React Native Paper** for interactive components; wrap in `components/ui/*` when reused.
+- Layout/spacing: prefer consistent tokens in `theme/`; avoid random hex in screens.
+- Do **not** add extra UI libraries (NativeBase, Tamagui, etc.) without approval.
+
+## Navigation (cafe)
+- Bottom tabs: **max 2** per role (`lib/cafe-nav-config.ts`).
+- Everything else: **header ⋮ More** → `CafeMoreScreen` → stack screens.
+- Pass billing: dedicated `CafePassCheckout` screen (not inline on POS).
+
+## Screen quality
+Every API screen: loading, empty, error, retry, validation, real APIs via `cafeApi` / hooks.
+
+## White-label
+No hardcoded brand names/colors in feature screens; use settings/theme.
+
+See user rule "PRODUCTION-QUALITY REACT NATIVE DEVELOPMENT RULES" for full checklist.

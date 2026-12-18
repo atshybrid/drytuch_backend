@@ -23,7 +23,8 @@ const DEFAULT_CONFIG: MfgInvoiceConfig = {
   supplyBillLayout: 'A5_LANDSCAPE',
   gstInvoiceLayout: 'A5_LANDSCAPE',
   gatePassLayout: 'A5_PORTRAIT',
-  defaultGstTreatment: 'EXCLUSIVE',
+  /** Retail counter / MRP prices are GST-inclusive unless tenant sets Excl. GST on invoice settings. */
+  defaultGstTreatment: 'INCLUSIVE',
   allowGstInvoiceOnCredit: false,
   showBankOnSupplyBill: true,
   showQrOnSupplyBill: true,

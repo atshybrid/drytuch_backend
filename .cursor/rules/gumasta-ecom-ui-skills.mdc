@@ -1,0 +1,24 @@
+---
+description: E-commerce & admin UI — use gumasta-ui-router + installed Cursor skills (Next.js web + RN mobile)
+globs:
+  - apps/web/**/*.tsx
+  - apps/web/**/*.css
+  - apps/mobile/**/*.tsx
+alwaysApply: false
+---
+
+# E-commerce UI skills (web + React Native)
+
+When the task is **visual design**, **redesign**, **new storefront/admin page**, or **“looks like generic AI template”**:
+
+1. Read **`.cursor/skills/gumasta-ui-router/SKILL.md`** first (surface: shop vs admin vs mobile vs manufacturing).
+2. If upstream skills are missing, run **`bash scripts/install-cursor-ui-skills.sh`**.
+3. Apply the matching skill from `~/.cursor/skills/`:
+   - **Customer shop** (DryTuch, tenant store, PDP, cart) → `frontend-design` + `ui-ux`
+   - **Store admin** (orders, catalog, analytics) → `dashboard-design` + `frontend-production-shadcn`
+   - **Blocks / shadcn layouts** → `shadcnspace` (do not break Gumasta scoping in `globals.css`)
+   - **Mobile** → `react-native-erp.mdc`; do not port web shadcn into RN
+
+**DryTuch rule:** premium **consumer** aesthetic on the shop; **dense SaaS admin** on dashboard — **never one shared template for both**.
+
+Preserve existing API hooks, auth, and `gumasta-multi-surface-isolation.mdc`.

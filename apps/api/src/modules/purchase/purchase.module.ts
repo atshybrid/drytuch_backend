@@ -9,6 +9,7 @@ import { TenantContextMiddleware } from '../../common/middleware/tenant-context.
   imports: [InventoryModule],
   controllers: [PurchaseController],
   providers: [PurchaseService, PurchaseRepository],
+  exports: [PurchaseService, PurchaseRepository],
 })
 export class PurchaseModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

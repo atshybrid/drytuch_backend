@@ -1,0 +1,7 @@
+// Expo's autolinking.gradle hardcodes `node`; use gumastaNodeBinary from gumasta-node.gradle.
+def autolinkingPkg = new File([
+  gumastaNodeBinary,
+  "--print",
+  "require.resolve('expo-modules-autolinking/package.json', { paths: [require.resolve('expo/package.json')] })",
+].execute(null, rootDir).text.trim())
+apply from: new File(autolinkingPkg, "../scripts/android/autolinking_implementation.gradle")

@@ -1,0 +1,24 @@
+/* =========================================================
+   HexBee theme tokens  →  map to Gumasta:
+   --hb-gold → --color-sun   --hb-leaf → --color-forest
+   --hb-brown → --color-ink  --hb-cream → --color-surface
+   ========================================================= */
+:root{
+  --hb-gold:#F4A916; --hb-amber:#D97A06; --hb-honey:#FFC83D; --hb-brown:#3A2210;
+  --hb-brown-2:#6B3F1D; --hb-cream:#FFF6E3; --hb-cream-2:#FDEBC4; --hb-leaf:#4E7A2A;
+  --hb-ghee:#F7D774; --hb-white:#FFFDF8; --hb-muted:#8A6A4B; --hb-line:rgba(58,34,16,.1);
+  --hb-ok:#2F8F46; --hb-err:#C8371D;
+  --radius:22px; --shadow:0 18px 40px -18px rgba(58,34,16,.45);
+  --font-display:'Fraunces',serif; --font-body:'Manrope',system-ui,sans-serif;
+  --tabbar-h:64px;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth}
+body{font-family:var(--font-body);background:var(--hb-cream);color:var(--hb-brown);overflow-x:hidden}
+img,svg{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;color:inherit}
+input,textarea{font-family:inherit;font-size:16px}
+.te{font-family:'Noto Sans Telugu',sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:0 16px}
+.ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

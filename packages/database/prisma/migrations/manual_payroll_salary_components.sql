@@ -1,0 +1,18 @@
+-- Payroll salary breakdown (Basic / HRA / TA / DA), TDS, branch incentive split, employee incentive flags.
+
+ALTER TABLE manufacture.employees
+  ADD COLUMN IF NOT EXISTS salary_basic DECIMAL(12, 2),
+  ADD COLUMN IF NOT EXISTS salary_hra DECIMAL(12, 2),
+  ADD COLUMN IF NOT EXISTS salary_ta DECIMAL(12, 2),
+  ADD COLUMN IF NOT EXISTS salary_da DECIMAL(12, 2),
+  ADD COLUMN IF NOT EXISTS tds_rate_pct DECIMAL(5, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS incentive_eligible BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS incentive_pay_separately BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE manufacture.payroll_lines
+  ADD COLUMN IF NOT EXISTS salary_basic DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS salary_hra DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS salary_ta DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS salary_da DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS branch_incentive DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS tds_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0;

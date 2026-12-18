@@ -12,10 +12,25 @@ export class AuthRepository {
     });
   }
 
-  findUserByMobile(mobile: string) {
+  findUsersByMobile(mobile: string) {
+    return this.prisma.user.findMany({
+      where: { mobile, deletedAt: null },
+      include: this.userInclude,
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  findUserByMobile(mobile: string, tenantId?: string | null) {
+    if (tenantId) {
+      return this.prisma.user.findFirst({
+        where: { mobile, tenantId, deletedAt: null },
+        include: this.userInclude,
+      });
+    }
     return this.prisma.user.findFirst({
       where: { mobile, deletedAt: null },
       include: this.userInclude,
+      orderBy: { createdAt: 'asc' },
     });
   }
 

@@ -5,7 +5,12 @@ export interface JwtPayload {
   tenantId?: string;
   businessUnitId?: string;
   branchId?: string;
+  /** Set when user is mapped to a branch with a legal entity — unit-scoped admin */
+  legalEntityId?: string;
+  /** Child GST company — desk locked even when user has manufacture.manage */
+  legalEntityScopeLocked?: boolean;
   permissions: string[];
+  roleCodes?: string[];
 }
 
 export interface TokenPair {
@@ -13,6 +18,8 @@ export interface TokenPair {
   refreshToken: string;
   expiresIn: number;
 }
+
+export type AppLanguage = 'te' | 'hi' | 'en';
 
 export interface AuthenticatedUser {
   id: string;
@@ -22,6 +29,9 @@ export interface AuthenticatedUser {
   tenantId?: string;
   businessUnitId?: string;
   branchId?: string;
+  /** GST company scope from identity branch — child-unit admins see only this entity */
+  legalEntityId?: string;
+  legalEntityScopeLocked?: boolean;
   permissions: string[];
   roles: UserRoleSummary[];
   primaryRole?: UserRoleSummary;
@@ -32,6 +42,9 @@ export interface AuthenticatedUser {
   industry?: IndustrySummary | null;
   businessUnit?: OrgUnitSummary | null;
   branch?: OrgUnitSummary | null;
+  mpinMustChange?: boolean;
+  /** Voice / app language — persisted on user record */
+  preferredLanguage?: AppLanguage | null;
 }
 
 export interface UserRoleSummary {

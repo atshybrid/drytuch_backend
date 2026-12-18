@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { ManufactureSupplyBillStatus, Prisma } from '@gumasta/database';
+import {
+  ManufactureStockTransferDocType,
+  ManufactureStockTransferStatus,
+  ManufactureSupplyBillStatus,
+  Prisma,
+} from '@gumasta/database';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import {
   addGstTotals,
@@ -28,11 +33,11 @@ export class ManufacturingAccountingService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Legacy summary — now backed by GSTR-3B style output/input */
-  async gstSummary(tenantId: string, from?: string, to?: string) {
+  async gstSummary(tenantId: string, from?: string, to?: string, legalEntityId?: string) {
     const [gstr1, gstr2, dashboard] = await Promise.all([
-      this.gstr1Summary(tenantId, from, to),
-      this.gstr2Summary(tenantId, from, to),
-      this.gstr3bSummary(tenantId, from, to),
+      this.gstr1Summary(tenantId, from, to, legalEntityId),
+      this.gstr2Summary(tenantId, from, to, legalEntityId),
+      this.gstr3bSummary(tenantId, from, to, legalEntityId),
     ]);
     return {
       period: dashboard.period,
@@ -74,20 +79,27 @@ export class ManufacturingAccountingService {
     };
   }
 
-  async gstr1Summary(tenantId: string, from?: string, to?: string) {
+  async gstr1Summary(tenantId: string, from?: string, to?: string, legalEntityId?: string) {
     const { from: fromStr, to: toStr, start, end } = istDateRange(from, to);
-    const company = await this.companyProfile(tenantId);
-    const bills = await this.outwardGstBills(tenantId, start, end);
+    const company = await this.companyProfile(tenantId, legalEntityId);
+    const [bills, transfers] = await Promise.all([
+      this.outwardGstBills(tenantId, start, end, legalEntityId),
+      this.outwardStockTransfers(tenantId, start, end, legalEntityId),
+    ]);
     const partnerMap = await this.partnerMap(
       tenantId,
       bills.map((b) => b.partnerId).filter(Boolean) as string[],
     );
 
-    const invoices = bills.map((bill) => this.mapOutwardInvoice(bill, partnerMap, company));
+    const saleInvoices = bills.map((bill) => this.mapOutwardInvoice(bill, partnerMap, company));
+    const transferInvoices = transfers.map((t) => this.mapStockTransferInvoice(t, company));
+    const invoices = [...saleInvoices, ...transferInvoices].sort((a, b) =>
+      a.invoiceDate.localeCompare(b.invoiceDate),
+    );
     const summary = this.summarizeInvoices(invoices);
     const b2b = invoices.filter((i) => i.isB2B);
     const b2c = invoices.filter((i) => !i.isB2B);
-    const hsnBreakdown = this.hsnFromBills(bills, partnerMap, company);
+    const hsnBreakdown = this.hsnFromBillsAndTransfers(bills, transfers, partnerMap, company);
 
     return {
       period: { from: fromStr, to: toStr },
@@ -95,29 +107,39 @@ export class ManufacturingAccountingService {
       summary,
       b2bCount: b2b.length,
       b2cCount: b2c.length,
+      stockTransferCount: transferInvoices.length,
       hsnBreakdown,
       invoices,
-      excludedSupplyBills: await this.countPendingGstBills(tenantId, start, end),
+      stockTransferInvoices: transferInvoices,
+      excludedSupplyBills: await this.countPendingGstBills(tenantId, start, end, legalEntityId),
+      legalEntityId: legalEntityId ?? null,
       note:
-        'GSTR-1 includes GST tax invoices only (supply bills converted to tax invoice). Scheme rewards are not deducted from taxable value. Credit bills appear after payment when GST invoice is issued.',
+        'GSTR-1 includes sales tax invoices plus stock transfer tax invoices (different GSTIN / Schedule I). Delivery challans (same GSTIN) are excluded. Verify with CA before filing.',
       filingChecklist: [
         'Verify B2B table — recipient GSTIN & place of supply',
+        'Include stock transfer invoices to other-state GSTIN godowns',
         'Review HSN summary (Table 12)',
-        'Export B2B CSV for GST portal offline tool',
+        'Export B2B CSV → GST portal offline tool or OTP save',
         'Reconcile output tax with GSTR-3B Table 3.1',
+        'Match branch stock valuation with physical inventory',
       ],
+      caSubmissionGuide: this.caSubmissionGuide(),
     };
   }
 
-  async gstr2Summary(tenantId: string, from?: string, to?: string) {
+  async gstr2Summary(tenantId: string, from?: string, to?: string, legalEntityId?: string) {
     const { from: fromStr, to: toStr, start, end } = istDateRange(from, to);
-    const company = await this.companyProfile(tenantId);
+    const company = await this.companyProfile(tenantId, legalEntityId);
+    const entityFilter = legalEntityId
+      ? await this.purchaseInvoiceEntityFilter(tenantId, legalEntityId)
+      : {};
 
     const purchases = await this.prisma.purchaseInvoice.findMany({
       where: {
         tenantId,
         invoiceDate: { gte: start, lte: end },
         status: { not: 'CANCELLED' },
+        ...entityFilter,
       },
       include: { lines: { orderBy: { sortOrder: 'asc' } } },
       orderBy: [{ invoiceDate: 'asc' }, { purchaseNo: 'asc' }],
@@ -155,8 +177,11 @@ export class ManufacturingAccountingService {
         igst: split.igst,
         totalTax,
         invoiceValue: Number(p.grandTotal),
-        itcEligible: Boolean(supplierGstin),
-        reverseCharge: 'N',
+        itcEligible: p.itcEligible ?? Boolean(supplierGstin),
+        reverseCharge: p.isReverseCharge ? 'Y' : 'N',
+        returnClassification: p.returnClassification,
+        gstr3bTableMapping: p.gstr3bTableMapping,
+        gstr2bStatus: p.gstr2bStatus,
         lineCount: p.lines.length,
       };
     });
@@ -169,28 +194,42 @@ export class ManufacturingAccountingService {
       })),
     );
 
+    const eligibleTax = round2(
+      invoices.filter((i) => i.itcEligible && i.reverseCharge === 'N').reduce((s, i) => s + i.totalTax, 0),
+    );
+    const rcmTax = round2(
+      invoices.filter((i) => i.reverseCharge === 'Y').reduce((s, i) => s + i.totalTax, 0),
+    );
+    const ineligibleTax = round2(
+      invoices.filter((i) => !i.itcEligible && i.reverseCharge === 'N').reduce((s, i) => s + i.totalTax, 0),
+    );
+
     return {
       period: { from: fromStr, to: toStr },
       company,
+      legalEntityId: legalEntityId ?? null,
       summary,
       invoices,
       itcSummary: {
-        eligibleTax: round2(invoices.filter((i) => i.itcEligible).reduce((s, i) => s + i.totalTax, 0)),
-        ineligibleTax: round2(invoices.filter((i) => !i.itcEligible).reduce((s, i) => s + i.totalTax, 0)),
+        eligibleTax,
+        ineligibleTax,
+        reverseChargeTax: rcmTax,
       },
       note:
-        'GSTR-2 / ITC from purchase invoices recorded in the period. Verify supplier GSTIN before claiming ITC in GSTR-3B Table 4.',
+        'GSTR-2 / ITC from purchase invoices (purchase-gst classified). Claim eligible ITC in GSTR-3B Table 4 — reconcile with GSTR-2B before filing.',
       filingChecklist: [
         'Match purchase register with supplier GSTR-1',
-        'Reconcile ITC with GSTR-2B (when available)',
-        'Flag reverse charge & ineligible ITC with CA',
+        'Reconcile ITC with GSTR-2B on GST portal',
+        'Separate RCM inward supplies (pay tax + claim ITC if eligible)',
+        'Flag ineligible ITC lines with CA',
       ],
+      caSubmissionGuide: this.caSubmissionGuide(),
     };
   }
 
-  async gstr3bSummary(tenantId: string, from?: string, to?: string) {
-    const gstr1 = await this.gstr1Summary(tenantId, from, to);
-    const gstr2 = await this.gstr2Summary(tenantId, from, to);
+  async gstr3bSummary(tenantId: string, from?: string, to?: string, legalEntityId?: string) {
+    const gstr1 = await this.gstr1Summary(tenantId, from, to, legalEntityId);
+    const gstr2 = await this.gstr2Summary(tenantId, from, to, legalEntityId);
 
     const out = gstr1.summary;
     const inp = gstr2.summary;
@@ -234,15 +273,44 @@ export class ManufacturingAccountingService {
       note:
         'Approximate GSTR-3B summary from your books. Scheme commercial rewards do not reduce output GST. Verify with CA before filing — adjust for advances, reverse charge, and ineligible ITC.',
       filingChecklist: [
-        'Table 3.1 — outward supplies vs GSTR-1',
+        'Table 3.1 — outward supplies vs GSTR-1 (sales + stock transfers)',
         'Table 4 — ITC vs GSTR-2 / 2B',
         'Pay net liability (cash + ITC offset) on GST portal',
+        'Keep branch stock valuation report for inventory reconciliation',
       ],
+      caSubmissionGuide: this.caSubmissionGuide(),
     };
   }
 
-  async gstr1Csv(tenantId: string, from?: string, to?: string): Promise<CsvFile> {
-    const data = await this.gstr1Summary(tenantId, from, to);
+  async gstComplianceOverview(tenantId: string, from?: string, to?: string, legalEntityId?: string) {
+    const [gstr1, gstr3b] = await Promise.all([
+      this.gstr1Summary(tenantId, from, to, legalEntityId),
+      this.gstr3bSummary(tenantId, from, to, legalEntityId),
+    ]);
+
+    return {
+      period: gstr1.period,
+      company: gstr1.company,
+      outward: {
+        salesInvoices: gstr1.invoices.length - (gstr1.stockTransferCount ?? 0),
+        stockTransferInvoices: gstr1.stockTransferCount ?? 0,
+        outputTax: gstr1.summary.outputTax,
+        taxable: gstr1.summary.taxable,
+      },
+      inward: {
+        purchaseInvoices: gstr3b.gstr2.summary.invoiceCount,
+        eligibleItc: gstr3b.gstr2.itcSummary.eligibleTax,
+        reverseChargeTax: gstr3b.gstr2.itcSummary.reverseChargeTax ?? 0,
+      },
+      netPayable: gstr3b.gstr3b.netTaxPayable,
+      filingSteps: this.caSubmissionGuide().steps,
+      gstr1Checklist: gstr1.filingChecklist,
+      gstr3bChecklist: gstr3b.filingChecklist,
+    };
+  }
+
+  async gstr1Csv(tenantId: string, from?: string, to?: string, legalEntityId?: string): Promise<CsvFile> {
+    const data = await this.gstr1Summary(tenantId, from, to, legalEntityId);
     const header = [
       'GSTIN/UIN of Recipient',
       'Receiver Name',
@@ -269,7 +337,11 @@ export class ManufacturingAccountingService {
         inv.invoiceValue,
         inv.placeOfSupply,
         'N',
-        inv.isB2B ? 'Regular B2B' : 'B2C',
+        inv.documentSource === 'STOCK_TRANSFER_INVOICE'
+          ? 'Stock Transfer B2B'
+          : inv.isB2B
+            ? 'Regular B2B'
+            : 'B2C',
         inv.effectiveRate,
         inv.taxable,
         inv.igst,
@@ -282,8 +354,8 @@ export class ManufacturingAccountingService {
     return this.csvFile(`mfg-gstr1-b2b-${data.period.from}-${data.period.to}.csv`, header, lines);
   }
 
-  async gstr1B2bCsv(tenantId: string, from?: string, to?: string): Promise<CsvFile> {
-    const data = await this.gstr1Summary(tenantId, from, to);
+  async gstr1B2bCsv(tenantId: string, from?: string, to?: string, legalEntityId?: string): Promise<CsvFile> {
+    const data = await this.gstr1Summary(tenantId, from, to, legalEntityId);
     const b2b = data.invoices.filter((i) => i.isB2B);
     const header = [
       'GSTIN of Recipient',
@@ -316,8 +388,8 @@ export class ManufacturingAccountingService {
     return this.csvFile(`mfg-gstr1-b2b-only-${data.period.from}-${data.period.to}.csv`, header, lines);
   }
 
-  async gstr1HsnCsv(tenantId: string, from?: string, to?: string): Promise<CsvFile> {
-    const data = await this.gstr1Summary(tenantId, from, to);
+  async gstr1HsnCsv(tenantId: string, from?: string, to?: string, legalEntityId?: string): Promise<CsvFile> {
+    const data = await this.gstr1Summary(tenantId, from, to, legalEntityId);
     const header = [
       'HSN',
       'Description',
@@ -349,8 +421,8 @@ export class ManufacturingAccountingService {
     return this.csvFile(`mfg-gstr1-hsn-${data.period.from}-${data.period.to}.csv`, header, lines);
   }
 
-  async gstr2Csv(tenantId: string, from?: string, to?: string): Promise<CsvFile> {
-    const data = await this.gstr2Summary(tenantId, from, to);
+  async gstr2Csv(tenantId: string, from?: string, to?: string, legalEntityId?: string): Promise<CsvFile> {
+    const data = await this.gstr2Summary(tenantId, from, to, legalEntityId);
     const header = [
       'GSTIN of Supplier',
       'Supplier Name',
@@ -386,8 +458,8 @@ export class ManufacturingAccountingService {
     return this.csvFile(`mfg-gstr2-${data.period.from}-${data.period.to}.csv`, header, lines);
   }
 
-  async gstr3bCsv(tenantId: string, from?: string, to?: string): Promise<CsvFile> {
-    const data = await this.gstr3bSummary(tenantId, from, to);
+  async gstr3bCsv(tenantId: string, from?: string, to?: string, legalEntityId?: string): Promise<CsvFile> {
+    const data = await this.gstr3bSummary(tenantId, from, to, legalEntityId);
     const lines = [
       csvRow(['Section', 'Description', 'Taxable', 'IGST', 'CGST', 'SGST', 'Cess']),
       csvRow([
@@ -426,13 +498,32 @@ export class ManufacturingAccountingService {
     };
   }
 
-  private async companyProfile(tenantId: string) {
+  private async companyProfile(tenantId: string, legalEntityId?: string) {
+    if (legalEntityId) {
+      const entity = await this.prisma.legalEntity.findFirst({
+        where: { id: legalEntityId, tenantId },
+      });
+      if (entity) {
+        return {
+          legalEntityId: entity.id,
+          legalName: entity.legalName,
+          businessName: entity.legalName,
+          gstin: entity.gstin,
+          state: entity.state,
+          stateCode: entity.stateCode ?? stateCodeFromGstin(entity.gstin),
+          pan: entity.pan ?? null,
+          defaultGstPercent: 18,
+        };
+      }
+    }
+
     const settings = await this.prisma.manufactureSettings.findUnique({ where: { tenantId } });
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { gstin: true, businessName: true },
     });
     return {
+      legalEntityId: legalEntityId ?? null,
       legalName: settings?.legalName ?? settings?.businessName ?? tenant?.businessName ?? 'Company',
       businessName: settings?.businessName ?? tenant?.businessName,
       gstin: settings?.gstin ?? tenant?.gstin ?? null,
@@ -443,10 +534,162 @@ export class ManufacturingAccountingService {
     };
   }
 
-  private async outwardGstBills(tenantId: string, start: Date, end: Date) {
+  private async purchaseInvoiceEntityFilter(tenantId: string, legalEntityId: string) {
+    const [warehouses, branches] = await Promise.all([
+      this.prisma.warehouse.findMany({
+        where: {
+          tenantId,
+          deletedAt: null,
+          OR: [{ legalEntityId }, { branch: { legalEntityId } }],
+        },
+        select: { id: true },
+      }),
+      this.prisma.branch.findMany({
+        where: { tenantId, deletedAt: null, legalEntityId },
+        select: { id: true },
+      }),
+    ]);
+    const warehouseIds = warehouses.map((w) => w.id);
+    const branchIds = branches.map((b) => b.id);
+    if (!warehouseIds.length && !branchIds.length) {
+      return { id: { in: [] as string[] } };
+    }
+    return {
+      OR: [
+        ...(warehouseIds.length ? [{ warehouseId: { in: warehouseIds } }] : []),
+        ...(branchIds.length ? [{ branchId: { in: branchIds } }] : []),
+      ],
+    };
+  }
+
+  private caSubmissionGuide() {
+    return {
+      title: 'Monthly GST filing workflow (CA checklist)',
+      steps: [
+        {
+          step: 1,
+          title: 'Books & inventory',
+          actions: [
+            'Export branch-wise stock valuation (closing stock schedule)',
+            'Reconcile physical stock with system ledger',
+            'Verify stock transfer challans / tax invoices are printed & signed',
+          ],
+        },
+        {
+          step: 2,
+          title: 'GSTR-1 (Outward supplies)',
+          actions: [
+            'Review B2B sales + stock transfer invoices to other GSTIN',
+            'Download GSTR-1 B2B CSV or OTP save draft on GST portal',
+            'Verify HSN Table 12 totals',
+          ],
+        },
+        {
+          step: 3,
+          title: 'GSTR-2B reconciliation (Inward)',
+          actions: [
+            'Download GSTR-2B from GST portal for the tax period',
+            'Match purchase register with supplier invoices',
+            'Mark ITC eligible / ineligible / pending with CA',
+          ],
+        },
+        {
+          step: 4,
+          title: 'GSTR-3B (Summary return)',
+          actions: [
+            'Table 3.1 — auto-filled from GSTR-1 books data',
+            'Table 4 — claim eligible ITC only after 2B match',
+            'Pay net cash liability on GST portal',
+          ],
+        },
+        {
+          step: 5,
+          title: 'E-way & records',
+          actions: [
+            'Stock transfers ≥ ₹50k — e-way bill mandatory (enter at dispatch)',
+            'File signed tax invoices / challans for 6 years',
+          ],
+        },
+      ],
+      disclaimer:
+        'This system prepares data for CA review. Final filing on gst.gov.in remains the taxpayer/CA responsibility. Scheme rewards, advances, credit notes, and RCM may need manual adjustment.',
+    };
+  }
+
+  private async outwardStockTransfers(
+    tenantId: string,
+    start: Date,
+    end: Date,
+    legalEntityId?: string,
+  ) {
+    return this.prisma.manufactureStockTransfer.findMany({
+      where: {
+        tenantId,
+        ...(legalEntityId ? { sourceLegalEntityId: legalEntityId } : {}),
+        documentType: ManufactureStockTransferDocType.STOCK_TRANSFER_INVOICE,
+        status: {
+          in: [
+            ManufactureStockTransferStatus.DISPATCHED,
+            ManufactureStockTransferStatus.IN_TRANSIT,
+            ManufactureStockTransferStatus.RECEIVED,
+          ],
+        },
+        OR: [
+          { dispatchDate: { gte: start, lte: end } },
+          { transferDate: { gte: start, lte: end } },
+        ],
+      },
+      include: { lines: { orderBy: { sortOrder: 'asc' } } },
+      orderBy: [{ dispatchDate: 'asc' }, { transferNo: 'asc' }],
+      take: 500,
+    });
+  }
+
+  private mapStockTransferInvoice(
+    transfer: Prisma.ManufactureStockTransferGetPayload<{ include: { lines: true } }>,
+    _company: { state: string | null; gstin: string | null },
+  ) {
+    const interstate = transfer.isInterState;
+    const taxable = Number(transfer.taxableTotal);
+    const cgst = Number(transfer.cgstTotal);
+    const sgst = Number(transfer.sgstTotal);
+    const igst = Number(transfer.igstTotal);
+    const totalTax = round2(cgst + sgst + igst);
+    const invoiceDate = (transfer.dispatchDate ?? transfer.transferDate).toISOString().slice(0, 10);
+
+    return {
+      id: transfer.id,
+      supplyBillNo: transfer.transferNo,
+      invoiceNo: transfer.transferNo,
+      invoiceDate,
+      customerName: `Stock transfer → ${transfer.destGstin ?? 'Branch'}`,
+      recipientGstin: transfer.destGstin,
+      placeOfSupply: transfer.placeOfSupply,
+      isB2B: Boolean(transfer.destGstin?.trim()),
+      isInterState: interstate,
+      taxable,
+      cgst,
+      sgst,
+      igst,
+      totalTax,
+      invoiceValue: Number(transfer.grandTotal),
+      effectiveRate: taxable > 0 ? round2((totalTax / taxable) * 100) : 0,
+      lineCount: transfer.lines.length,
+      paymentMode: 'STOCK_TRANSFER',
+      documentSource: 'STOCK_TRANSFER_INVOICE',
+    };
+  }
+
+  private async outwardGstBills(
+    tenantId: string,
+    start: Date,
+    end: Date,
+    legalEntityId?: string,
+  ) {
     return this.prisma.manufactureSupplyBill.findMany({
       where: {
         tenantId,
+        ...(legalEntityId ? { legalEntityId } : {}),
         gstInvoiceNo: { not: null },
         billDate: { gte: start, lte: end },
         status: { not: ManufactureSupplyBillStatus.CANCELLED },
@@ -457,10 +700,16 @@ export class ManufacturingAccountingService {
     });
   }
 
-  private async countPendingGstBills(tenantId: string, start: Date, end: Date) {
+  private async countPendingGstBills(
+    tenantId: string,
+    start: Date,
+    end: Date,
+    legalEntityId?: string,
+  ) {
     return this.prisma.manufactureSupplyBill.count({
       where: {
         tenantId,
+        ...(legalEntityId ? { legalEntityId } : {}),
         gstInvoiceNo: null,
         billDate: { gte: start, lte: end },
         status: {
@@ -561,6 +810,7 @@ export class ManufacturingAccountingService {
       effectiveRate,
       lineCount: bill.lines.filter((l) => !l.isFree).length,
       paymentMode: bill.paymentMode,
+      documentSource: 'SALES_INVOICE',
     };
   }
 
@@ -593,8 +843,9 @@ export class ManufacturingAccountingService {
     };
   }
 
-  private hsnFromBills(
+  private hsnFromBillsAndTransfers(
     bills: Prisma.ManufactureSupplyBillGetPayload<{ include: { lines: true } }>[],
+    transfers: Prisma.ManufactureStockTransferGetPayload<{ include: { lines: true } }>[],
     partnerMap: Map<string, PartnerGstInfo>,
     company: { state: string | null; gstin: string | null },
   ) {
@@ -640,6 +891,38 @@ export class ManufacturingAccountingService {
         };
         const lineTaxable = Number(line.taxableAmount);
         const lineTax = Number(line.taxAmount);
+        const split = splitTaxAmount(lineTax, interstate);
+        prev.quantity += Number(line.quantity);
+        prev.totalValue += Number(line.lineTotal);
+        prev.taxable += lineTaxable;
+        prev.igst += split.igst;
+        prev.cgst += split.cgst;
+        prev.sgst += split.sgst;
+        map.set(key, prev);
+      }
+    }
+
+    for (const transfer of transfers) {
+      const interstate = transfer.isInterState;
+      for (const line of transfer.lines) {
+        const hsn = (line.hsnCode ?? 'NA').trim() || 'NA';
+        const key = `${hsn}:${Number(line.gstPercent)}`;
+        const prev = map.get(key) ?? {
+          hsnCode: hsn,
+          description: `Stock transfer line`,
+          uqc: 'PCS',
+          quantity: 0,
+          totalValue: 0,
+          taxable: 0,
+          igst: 0,
+          cgst: 0,
+          sgst: 0,
+          gstPercent: Number(line.gstPercent),
+        };
+        const lineTaxable = Number(line.taxableValue);
+        const lineTax = round2(
+          Number(line.cgstAmount) + Number(line.sgstAmount) + Number(line.igstAmount),
+        );
         const split = splitTaxAmount(lineTax, interstate);
         prev.quantity += Number(line.quantity);
         prev.totalValue += Number(line.lineTotal);

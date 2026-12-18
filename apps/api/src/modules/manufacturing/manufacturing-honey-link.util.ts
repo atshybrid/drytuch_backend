@@ -21,6 +21,26 @@ function norm(s?: string | null) {
   return s?.trim().toLowerCase() ?? '';
 }
 
+/** Tank-fill honey RM — must not be consumed as a BOM packaging line. */
+export function isBulkHoneyProductRef(name: string, code: string) {
+  const text = `${code} ${name}`.toLowerCase();
+  const upper = code.toUpperCase();
+  if (/\b(label|sticker|cap|lid|jar|bottle|carton)\b/.test(text) && !/\b(raw|bulk|natural|wild)\b/.test(text)) {
+    return false;
+  }
+  if (upper === 'RM-HONEY' || upper.startsWith('RM-HONEY-')) return true;
+  if (upper.startsWith('RM-CAN-') && /\bhoney\b/.test(text)) return true;
+  if (!/\bhoney\b/.test(text)) return false;
+  return (
+    /\braw\b/.test(text) ||
+    /\bbulk\b/.test(text) ||
+    /\bnatural\b/.test(text) ||
+    /\bwild\b/.test(text) ||
+    /\bforest\b/.test(text) ||
+    (upper.startsWith('RM-') && !/\b(label|jar|bottle|cap|sticker)\b/.test(text))
+  );
+}
+
 function varietyKey(p?: ProfileRow | null) {
   if (!p) return '';
   return norm(p.honeyVariety) || norm(p.categoryLabel);
@@ -31,6 +51,8 @@ export type HoneyLinkContext = {
   boms: BomRow[];
   specByBomId: Map<string, SpecRow>;
   productNameById: Map<string, string>;
+  brandIdByProductId: Map<string, string | null>;
+  brandNameByProductId: Map<string, string | null>;
 };
 
 export async function loadHoneyLinkContext(
@@ -56,7 +78,12 @@ export async function loadHoneyLinkContext(
     }),
     prisma.tenantProduct.findMany({
       where: { tenantId, deletedAt: null },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        tenantBrandId: true,
+        tenantBrand: { select: { id: true, name: true } },
+      },
     }),
   ]);
 
@@ -65,6 +92,12 @@ export async function loadHoneyLinkContext(
     boms,
     specByBomId: new Map(specs.map((s) => [s.bomId, s])),
     productNameById: new Map(products.map((p) => [p.id, p.name])),
+    brandIdByProductId: new Map(
+      products.map((p) => [p.id, p.tenantBrandId ?? p.tenantBrand?.id ?? null]),
+    ),
+    brandNameByProductId: new Map(
+      products.map((p) => [p.id, p.tenantBrand?.name ?? null]),
+    ),
   };
 }
 
@@ -112,6 +145,12 @@ export function canMatchesFinishedProduct(
   finishedProductId: string,
   ctx: HoneyLinkContext,
 ): boolean {
+  const fgBrandId = ctx.brandIdByProductId.get(finishedProductId) ?? null;
+  const canBrandId = ctx.brandIdByProductId.get(can.productId) ?? null;
+  if (fgBrandId && canBrandId && fgBrandId !== canBrandId) {
+    return false;
+  }
+
   const allowedRaw = rawProductIdsForFinishedProduct(ctx, finishedProductId);
   if (allowedRaw.has(can.productId)) return true;
 

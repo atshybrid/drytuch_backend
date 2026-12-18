@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Letters — ID Card Studio</title>
+<style>
+  :root { --bg:#f3f4f7; --panel:#fff; --ink:#18202b; --mute:#6b7685; --line:#e3e6ec; --brand:#0f3d6e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--ink); font-size:14px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; }
+  .tabs { display:flex; gap:4px; background:#eef0f4; padding:3px; border-radius:10px; }
+  .tabs a { padding:6px 12px; border-radius:8px; color:var(--mute); text-decoration:none; font-weight:600; font-size:13px; }
+  .tabs a.on { background:#fff; color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  button, .btn { border:1px solid var(--line); background:#fff; color:var(--ink); padding:9px 14px; border-radius:9px; font:600 13px inherit; font-family:inherit; cursor:pointer; text-decoration:none; display:inline-flex; gap:6px; align-items:center; }
+  button.primary { background:var(--brand); color:#fff; border-color:var(--brand); }
+  button:disabled { opacity:.55; cursor:wait; }
+  .layout { display:grid; grid-template-columns:380px 1fr; min-height:calc(100vh - 58px); }
+  aside { background:var(--panel); border-right:1px solid var(--line); padding:16px 18px 40px; overflow:auto; max-height:calc(100vh - 58px); position:sticky; top:58px; }
+  fieldset { border:0; padding:0; margin:0 0 18px; }
+  legend { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.1em; color:var(--mute); margin-bottom:8px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  label { display:block; font-size:12px; color:var(--mute); margin-bottom:8px; }
+  label.chk { display:flex; align-items:center; gap:8px; color:var(--ink); font-size:13px; }
+  label.chk input { width:auto; margin:0; }
+  input, select, textarea { width:100%; margin-top:3px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; color:var(--ink); background:#fff; }
+  textarea { resize:vertical; min-height:62px; }
+  input[type=color] { padding:2px; height:36px; }
+  input[type=file] { padding:6px; font-size:12px; }
+  .sal { background:#f6f8fb; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12.5px; display:grid; grid-template-columns:1fr auto; gap:4px 10px; margin-bottom:10px; }
+  .sal b { font-variant-numeric: tabular-nums; }
+  main { padding:22px; overflow:auto; }
+  .paper { display:flex; justify-content:center; }
+  .frame { border-radius:4px; overflow:hidden; box-shadow:0 12px 40px rgba(15,30,60,.18); background:#fff; }
+  .frame iframe { border:0; display:block; transform-origin:0 0; }
+  .out { margin-top:28px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; display:none; }
+  .out h2 { font-size:15px; margin:0 0 12px; display:flex; justify-content:space-between; align-items:center; }
+  .out iframe { width:100%; height:80vh; border:1px solid var(--line); border-radius:10px; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#18202b; color:#fff; padding:10px 16px; border-radius:10px; display:none; }
+  @media (max-width: 900px) { .layout { grid-template-columns:1fr; } aside { position:static; max-height:none; } }
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap">
+    <h1>ID Card Studio</h1>
+    <nav class="tabs"><a href="/">ID Card</a><a href="?type=offer" data-t="offer">Offer Letter</a><a href="?type=appointment" data-t="appointment">Appointment Letter</a></nav>
+  </div>
+  <div style="display:flex;gap:8px">
+    <button id="btnOpen">Open preview</button>
+    <button id="btnPdf" class="primary">Generate PDF</button>
+  </div>
+</header>
+
+<div class="layout">
+<aside>
+  <form id="f" autocomplete="off">
+    <fieldset><legend>Letter</legend>
+      <div class="row"><label>Ref no.<input name="refNo"></label><label>Letter date<input name="letterDate"></label></div>
+    </fieldset>
+
+    <fieldset><legend>Candidate</legend>
+      <div class="row" style="grid-template-columns:80px 1fr">
+        <label>Title<select name="salutation"><option>Mr.</option><option>Ms.</option><option>Mrs.</option><option>Dr.</option></select></label>
+        <label>Full name<input name="candidateName"></label>
+      </div>
+      <label>Address<textarea name="candidateAddress" rows="2"></textarea></label>
+      <div class="row"><label>Email<input name="candidateEmail"></label><label>Employee ID<input name="employeeId"></label></div>
+    </fieldset>
+
+    <fieldset><legend>Position</legend>
+      <div class="row"><label>Designation<input name="designation"></label><label>Grade / Level<input name="grade"></label></div>
+      <div class="row"><label>Department<input name="department"></label><label>Reporting to<input name="reportingTo"></label></div>
+      <div class="row"><label>Work location<input name="workLocation"></label><label>Employment type<input name="employmentType"></label></div>
+      <div class="row"><label>Joining date<input name="joiningDate"></label><label class="offer-only">Offer valid till<input name="offerValidTill"></label></div>
+    </fieldset>
+
+    <fieldset><legend>Compensation</legend>
+      <label>Annual CTC (₹)<input name="ctc" type="number" step="1000"></label>
+      <div class="sal" id="sal"></div>
+      <div class="row3">
+        <label>Basic % of CTC<input name="basicPct" type="number" step="1"></label>
+        <label>HRA % of Basic<input name="hraPct" type="number" step="1"></label>
+        <label>Prof. tax /mo<input name="ptMonthly" type="number" step="50"></label>
+      </div>
+      <label class="chk"><input type="checkbox" name="pfEnabled"> Provident Fund (12%)</label>
+      <label class="chk"><input type="checkbox" name="pfCapped"> PF on ₹15,000 ceiling (max ₹1,800/mo)</label>
+      <label class="chk"><input type="checkbox" name="gratuityEnabled"> Gratuity (4.81% of Basic)</label>
+      <label class="chk"><input type="checkbox" name="showTakeHome"> Show take-home table</label>
+    </fieldset>
+
+    <fieldset><legend>Terms</legend>
+      <div class="row3">
+        <label>Probation (months)<input name="probationMonths" type="number"></label>
+        <label>Notice (probation)<input name="noticeProbation"></label>
+        <label>Notice (confirmed)<input name="noticeConfirmed"></label>
+      </div>
+      <label class="appt-only">Working hours<input name="workingHours"></label>
+      <label class="appt-only">Leave policy<textarea name="leavePolicy" rows="2"></textarea></label>
+      <label class="offer-only">Joining documents (one per line)<textarea name="joiningDocuments" rows="4"></textarea></label>
+      <label class="appt-only">Extra clauses (one per line, <code>Heading: text</code>)<textarea name="extraClauses" rows="3" placeholder="Shift Allowance: You will receive ₹1,500 per month for night shifts."></textarea></label>
+    </fieldset>
+
+    <fieldset><legend>Signatory</legend>
+      <div class="row"><label>Name<input name="signatoryName"></label><label>Title<input name="signatoryTitle"></label></div>
+      <label>Signature image (transparent PNG)<input type="file" accept="image/*" data-img="signature"></label>
+    </fieldset>
+
+    <fieldset><legend>Company</legend>
+      <label>Name<input name="orgName"></label>
+      <label>Tagline<input name="orgTagline"></label>
+      <label>Logo<input type="file" accept="image/*" data-img="orgLogo"></label>
+      <label>Address<input name="orgAddress"></label>
+      <div class="row"><label>Phone<input name="orgPhone"></label><label>HR email<input name="orgEmail"></label></div>
+      <label>Website<input name="orgWebsite"></label>
+      <div class="row"><label>CIN<input name="orgCin"></label><label>GSTIN<input name="orgGstin"></label></div>
+      <div class="row"><label>Primary<input name="primaryColor" type="color"></label><label>Accent<input name="accentColor" type="color"></label></div>
+    </fieldset>
+  </form>
+</aside>
+
+<main>
+  <div class="paper"><div class="frame" id="frame"><iframe id="pv" title="Letter preview"></iframe></div></div>
+  <section class="out" id="out">
+    <h2>PDF preview <a class="btn" id="dl">Download PDF</a></h2>
+    <iframe id="pdfFrame" title="PDF"></iframe>
+  </section>
+</main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const form = $('#f');
+const state = { orgLogo: '', signature: '' };
+let type = new URLSearchParams(location.search).get('type') === 'appointment' ? 'appointment' : 'offer';
+const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 2600); };
+
+function data() {
+  const d = Object.fromEntries(new FormData(form));
+  form.querySelectorAll('input[type=checkbox]').forEach((c) => d[c.name] = c.checked);
+  ['ctc', 'basicPct', 'hraPct', 'ptMonthly', 'probationMonths'].forEach((k) => d[k] = +d[k] || 0);
+  return { ...d, ...state };
+}
+
+function applyType() {
+  document.querySelectorAll('.tabs a[data-t]').forEach((a) => a.classList.toggle('on', a.dataset.t === type));
+  document.querySelectorAll('.offer-only').forEach((e) => e.style.display = type === 'offer' ? '' : 'none');
+  document.querySelectorAll('.appt-only').forEach((e) => e.style.display = type === 'appointment' ? '' : 'none');
+  document.title = (type === 'offer' ? 'Offer Letter' : 'Appointment Letter') + ' — ID Card Studio';
+}
+
+function readImage(file, max = 600) {
+  return new Promise((res) => {
+    const img = new Image();
+    img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+      c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/png')); };
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+let seq = 0;
+async function preview() {
+  const d = data(), my = ++seq;
+  const [html, sal] = await Promise.all([post(`/api/letter/${type}/html`, { data: d }).then((r) => r.text()), post('/api/letter/salary', { data: d }).then((r) => r.json())]);
+  if (my !== seq) return;
+  $('#sal').innerHTML = `<span>Monthly gross</span><b>${inr(sal.gross / 12)}</b><span>Monthly CTC</span><b>${inr(sal.ctc / 12)}</b>` +
+    (sal.takeHome != null ? `<span>Monthly take-home*</span><b>${inr(sal.takeHome / 12)}</b>` : '');
+  const pw = 210 * 96 / 25.4, avail = $('main').clientWidth - 44, scale = Math.min(1, avail / pw);
+  const f = $('#pv');
+  f.style.width = pw + 'px'; f.style.height = '2400px'; f.style.transform = `scale(${scale})`;
+  f.onload = () => { const h = f.contentDocument.body.scrollHeight; f.style.height = h + 'px'; $('#frame').style.height = h * scale + 'px'; };
+  $('#frame').style.width = pw * scale + 'px';
+  f.srcdoc = html.replace('<body>', '<body style="padding:0;background:#fff">');
+}
+let timer; const schedule = () => { clearTimeout(timer); timer = setTimeout(preview, 300); };
+
+async function makePdf() {
+  const r = await post(`/api/letter/${type}/pdf`, { data: data() });
+  if (!r.ok) throw new Error((await r.json()).error);
+  return URL.createObjectURL(await r.blob());
+}
+$('#btnPdf').onclick = async () => {
+  const b = $('#btnPdf'); b.disabled = true; b.textContent = 'Generating…';
+  try {
+    const url = await makePdf(), d = data();
+    $('#pdfFrame').src = url; $('#dl').href = url;
+    $('#dl').download = `${type === 'offer' ? 'Offer' : 'Appointment'}-Letter-${(d.candidateName || 'candidate').replace(/\s+/g, '-')}.pdf`;
+    $('#out').style.display = 'block'; $('#out').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { toast('Error: ' + e.message); } finally { b.disabled = false; b.textContent = 'Generate PDF'; }
+};
+$('#btnOpen').onclick = async () => { try { window.open(await makePdf(), '_blank'); } catch (e) { toast('Error: ' + e.message); } };
+
+document.querySelectorAll('.tabs a[data-t]').forEach((a) => a.onclick = (e) => {
+  e.preventDefault(); type = a.dataset.t; history.replaceState(null, '', '?type=' + type); applyType(); preview();
+});
+
+(async function init() {
+  const cfg = await (await fetch('/api/letter/config')).json();
+  for (const [k, v] of Object.entries(cfg.defaults)) {
+    const el = form.elements[k]; if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? '';
+  }
+  // Re-use colours/logo/company set on the ID card page in this browser
+  try { const saved = JSON.parse(localStorage.getItem('idcard-org') || 'null');
+    if (saved) for (const [k, v] of Object.entries(saved)) { if (k === 'orgLogo') state.orgLogo = v; else if (form.elements[k] && v) form.elements[k].value = v; } } catch {}
+  form.addEventListener('input', schedule);
+  form.addEventListener('change', schedule);
+  document.querySelectorAll('input[data-img]').forEach((inp) => inp.onchange = async () => {
+    state[inp.dataset.img] = inp.files[0] ? await readImage(inp.files[0]) : ''; schedule();
+  });
+  window.onresize = schedule;
+  applyType(); preview();
+})();
+</script>
+</body>
+</html>

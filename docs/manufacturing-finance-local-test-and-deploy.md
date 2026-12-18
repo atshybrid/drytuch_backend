@@ -56,33 +56,62 @@ pnpm --filter @gumasta/web dev    # port 3100
 
 Use your usual flow (rsync to `/opt/gumasta` or git pull on server).
 
-### 2. Run SQL migrations on production DB (one-time)
-
-```bash
-# On server, with production DATABASE_URL
-psql "$DATABASE_URL" -f packages/database/prisma/migrations/manual_manufacture_finance_extensions.sql
-psql "$DATABASE_URL" -f packages/database/prisma/migrations/manual_scheme_free_variant.sql
-psql "$DATABASE_URL" -f packages/database/prisma/migrations/manual_scheme_reward_gst.sql
-psql "$DATABASE_URL" -f packages/database/prisma/migrations/manual_free_item_schemes.sql
-psql "$DATABASE_URL" -f packages/database/prisma/migrations/manual_tank_lot_fg_link.sql
-```
-
-### 3. Build and restart
+### 2. Safe migration check (manufacturing only)
 
 ```bash
 cd /opt/gumasta
-bash infrastructure/coolify/server-deploy.sh
-# Or manually:
-# docker compose -f docker-compose.prod.yml build api web --no-cache
-# docker compose -f docker-compose.prod.yml up -d
-# docker compose -f docker-compose.prod.yml --profile init run --rm db-push
+# Read-only — lists ✓ applied / ○ pending (exit 2 if pending)
+bash scripts/mfg-prod-migrate.sh --check
+
+# Apply only pending SQL (idempotent — IF NOT EXISTS)
+bash scripts/mfg-prod-migrate.sh --apply
+```
+
+Migrations tracked (in order):
+
+| File | Feature |
+|------|---------|
+| `manual_manufacture_finance_extensions.sql` | Interest slabs, schemes, credit notes |
+| `manual_scheme_free_variant.sql` | Free item variants |
+| `manual_scheme_reward_gst.sql` | Scheme reward GST |
+| `manual_free_item_schemes.sql` | Buy-X-get-Y |
+| `manual_tank_lot_fg_link.sql` | Tank → FG link |
+| `manual_collect_approve_permission.sql` | Collect approval RBAC |
+| `manual_gate_pass_exit.sql` | Gate pass exit photo |
+| `manual_cash_discount_slabs.sql` | Early payment discount |
+| `manual_interest_tiers_settlement.sql` | Tiered interest + settlement |
+| `manual_purchase_gst_architecture.sql` | Purchase GST register |
+| `manual_scheme_reward_auto_apply.sql` | **DATA** ledger recalc |
+| `manual_po_grn_purchase_ledger.sql` | **DATA** remove PO estimate rows |
+
+Applied migrations are logged in `manufacture._sql_migrations`.
+
+### 3. Build and restart (manufacturing-only, no re-seed)
+
+```bash
+cd /opt/gumasta
+bash scripts/mfg-prod-deploy.sh
+# Or skip migrations if already applied:
+# bash scripts/mfg-prod-deploy.sh --skip-migrate
+```
+
+**Do not** use `infrastructure/coolify/server-deploy.sh` for routine mfg updates — it re-runs full DB seed.
+
+Manual alternative:
+
+```bash
+docker compose -f docker-compose.prod.yml build api web --no-cache
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml --profile init run --rm db-push
 ```
 
 ### 4. Smoke test on production
 
 | URL | Expect |
 |-----|--------|
-| `/manufacturing/settings/finance` | Page loads, schemes CRUD works |
+| `/manufacturing/settings/finance` | Interest tiers + cash discount slabs |
+| `/manufacturing/gst` | GSTR reports + GST portal OTP card |
+| `/manufacturing/ledger` | Interest settlement banner |
 | `/manufacturing/reports/receivables` | Report + filters |
 | `/manufacturing/sales/new` | Customer → due balance banner |
 

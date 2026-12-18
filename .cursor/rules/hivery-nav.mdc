@@ -1,0 +1,12 @@
+---
+description: Bottom navigation (BottomNav) — reusable animated tab bar, 3 variants
+alwaysApply: true
+---
+# Bottom navigation rules
+- ONE component: `nav/BottomNav.tsx` (standalone: tabs/active/onChange) + `nav/AppTabBar.tsx` (react-navigation adapter). Use it for every tab bar in the app. Never hand-build another bottom bar.
+- Variants via `variant`: `pill` (stretching active tab + FAB), `bar` (full width, sliding top indicator, raised centre action tab), `island` (floating glass, sliding bubble). Default = `pill`. Preview: `reference/nav/hive-nav.html`.
+- Colors only from `T` (ui.tsx): dock #13251B forest, active = T.honey earth brown #B9793A, icon on active = T.honeyInk, inactive #8FB09B, badge T.bad. No new colors.
+- Keep the app's existing tab route names and screens. Map them in a `NAV_CONFIG` array (see nav/example.tsx). The centre tab is an ACTION (opens New bill), pass `onCenterPress`.
+- Badges: pass `badge` number from existing state. Hide-on-scroll: pass `hidden` from the screen's scroll direction.
+- Safe area is handled inside (`useSafeAreaInsets`); screens need bottom padding ≥ 140 so content is not covered.
+- Motion: Reanimated 3, UI thread. Haptics: expo-haptics selection on tab change. Extra dep: react-native-safe-area-context (usually already installed).

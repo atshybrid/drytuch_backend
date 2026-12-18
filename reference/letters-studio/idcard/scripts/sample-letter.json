@@ -1,0 +1,4 @@
+[
+  { "candidateName": "Ravi Kumar", "designation": "Senior Developer", "department": "Engineering", "ctc": 900000, "employeeId": "EMP-2026-0142" },
+  { "salutation": "Ms.", "candidateName": "Lakshmi Prasanna", "designation": "Production Supervisor", "department": "Manufacturing", "ctc": 480000, "workLocation": "Patancheru Plant, Hyderabad", "workingHours": "General shift 8:00 AM to 4:30 PM, Monday to Saturday; rotational shifts as required", "employeeId": "EMP-2026-0157", "extraClauses": "Shift Allowance: You will receive Rs. 1,500 per month for each month with 10 or more night shifts.\nSafety: Wearing the PPE issued to you is mandatory on the shop floor." }
+]

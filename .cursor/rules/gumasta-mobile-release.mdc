@@ -1,0 +1,40 @@
+---
+description: Mobile release APK/AAB and native builds (Gumasta)
+globs: apps/mobile/**
+alwaysApply: false
+---
+
+# Mobile release engineer
+
+## Debug vs release
+
+| | Debug (`pnpm android:run`) | Release (`build-release-apk.sh`) |
+|---|---------------------------|----------------------------------|
+| API | `localhost:3000` or LAN from `.env` | `https://api.gumasta.amoghnya.in/api/v1` |
+| Native | Dev client + Metro | Standalone APK |
+
+## Release build (Mac with space on Storage)
+
+```bash
+cd apps/mobile
+TMPDIR=/Volumes/Storage/tmp/gumasta-mobile-build \
+GRADLE_USER_HOME=/Volumes/Storage/.gradle-gumasta \
+GUMASTA_BUILD_ROOT=/Volumes/Storage \
+bash ./scripts/build-release-apk.sh
+```
+
+Output: `/Volumes/Storage/gumasta-mobile-release.apk`
+
+## After adding native deps
+
+`react-native-vision-camera`, ML Kit, etc. → **rebuild native app** (`android:run` or release script). Metro reload alone is not enough.
+
+## Icons / Paper
+
+Use `MaterialIcon` text glyphs — not expo vector-icons class components (Hermes crash risk).
+
+## Install on device
+
+```bash
+adb install -r /Volumes/Storage/gumasta-mobile-release.apk
+```

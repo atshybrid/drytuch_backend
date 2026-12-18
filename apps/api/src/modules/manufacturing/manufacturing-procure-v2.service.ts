@@ -13,6 +13,10 @@ import {
   ManufacturePoStatus,
   ManufactureQcDecision,
   ManufactureSourceType,
+  ManufactureSupplyBillStatus,
+  PartnerRole,
+  Prisma,
+  WarehouseKind,
 } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
@@ -28,6 +32,20 @@ import {
   buildEan13,
   DEFAULT_HONEY_CAN_EAN_PREFIX,
 } from './utils/ean13.util';
+import {
+  buildLedgerClearSource,
+  buildLedgerSourceContext,
+} from './manufacturing-ledger-source.util';
+import { brandingFromSettings } from './manufacturing-invoice-config.util';
+import {
+  buildPartnerLedgerWhatsAppMessage,
+  renderPartnerLedgerStatementHtml,
+} from './manufacturing-partner-ledger-print.util';
+import {
+  computePartnerLedgerDisplayBalances,
+  partnerLedgerEntryAffectsBookBalance,
+} from './manufacturing-partner-ledger-balance.util';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
 
 @Injectable()
 export class ManufacturingProcureV2Service {
@@ -35,6 +53,7 @@ export class ManufacturingProcureV2Service {
     private readonly prisma: PrismaService,
     private readonly inventory: InventoryRepository,
     private readonly audit: AuditService,
+    private readonly whatsapp: WhatsAppService,
   ) {}
 
   private honeyCanEanPrefix() {
@@ -73,6 +92,7 @@ export class ManufacturingProcureV2Service {
   async createPurchaseOrderV2(tenantId: string, dto: CreatePurchaseOrderDto, userId?: string) {
     const warehouse = await this.inventory.findWarehouse(tenantId, dto.warehouseId);
     if (!warehouse) throw new NotFoundException('Warehouse not found');
+    await this.assertPrimaryCompanyDeliveryWarehouse(tenantId, warehouse);
 
     let supplierName = dto.supplierName?.trim() ?? null;
     if (dto.supplierId) {
@@ -224,18 +244,7 @@ export class ManufacturingProcureV2Service {
       include: { lines: true },
     });
 
-    if (po.supplierId) {
-      await this.postLedgerEntry(tenantId, po.supplierId, {
-        entryType: ManufactureLedgerEntryType.PO_PAYABLE,
-        refType: 'PO',
-        refId: po.id,
-        refNo: po.poNo,
-        debit: Number(po.totalAmount),
-        credit: 0,
-        notes: `PO approved ${po.poNo}`,
-        createdBy: userId,
-      });
-    }
+    // PO is estimate only — payable posts on GRN QC approval (actual weighed purchase).
 
     return { purchaseOrder: this.mapPo(updated) };
   }
@@ -247,6 +256,30 @@ export class ManufacturingProcureV2Service {
     });
     if (!po) throw new NotFoundException('Purchase order not found');
     return po;
+  }
+
+  /** Raw honey & packaging POs must deliver to primary-company factory godowns / central depots. */
+  private async assertPrimaryCompanyDeliveryWarehouse(
+    tenantId: string,
+    warehouse: { warehouseKind: WarehouseKind; legalEntityId: string | null },
+  ) {
+    if (
+      warehouse.warehouseKind !== WarehouseKind.FACTORY &&
+      warehouse.warehouseKind !== WarehouseKind.DEPOT
+    ) {
+      throw new BadRequestException(
+        'Raw honey and packaging POs must deliver to a factory godown or central depot',
+      );
+    }
+    const primary = await this.prisma.legalEntity.findFirst({
+      where: { tenantId, isPrimary: true, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (primary && warehouse.legalEntityId !== primary.id) {
+      throw new BadRequestException(
+        'Raw honey and packaging POs must deliver to a primary company warehouse',
+      );
+    }
   }
 
   async createHoneyGrn(tenantId: string, dto: CreateHoneyGrnDto, userId?: string) {
@@ -359,25 +392,7 @@ export class ManufacturingProcureV2Service {
       data: { status: ManufactureGrnStatus.QC_PENDING },
     });
 
-    if (supplierId) {
-      const poTotal =
-        dto.purchaseOrderId
-          ? Number((await this.getPo(tenantId, dto.purchaseOrderId)).totalAmount)
-          : 0;
-
-      await this.postLedgerEntry(tenantId, supplierId, {
-        entryType: ManufactureLedgerEntryType.GRN_PAYABLE,
-        refType: 'GRN',
-        refId: grn.id,
-        refNo: grn.grnNo,
-        debit: totalAmount,
-        credit: dto.purchaseOrderId ? poTotal : 0,
-        notes: dto.purchaseOrderId
-          ? `Honey GRN ${grn.grnNo} — actual ₹${totalAmount.toFixed(2)} (PO estimate ₹${poTotal.toFixed(2)} netted)`
-          : `Honey GRN ${grn.grnNo} — ${cansCreated.length} cans`,
-        createdBy: userId,
-      });
-    }
+    // Purchase payable posts per can when QC approves (matches stock inward + GST purchase register).
 
     if (dto.purchaseOrderId) {
       await this.prisma.manufacturePurchaseOrder.update({
@@ -427,6 +442,7 @@ export class ManufacturingProcureV2Service {
   async qcHoneyCan(tenantId: string, dto: QcHoneyCanDto, userId?: string) {
     const can = await this.prisma.manufactureHoneyCan.findFirst({
       where: { id: dto.canId, tenantId },
+      include: { grn: { select: { id: true, grnNo: true, supplierId: true, purchaseOrderId: true } } },
     });
     if (!can) throw new NotFoundException('Honey can not found');
     if (can.qcAt) {
@@ -497,6 +513,10 @@ export class ManufacturingProcureV2Service {
         qcBy: userId,
       },
     });
+
+    if (pass && can.grn?.supplierId) {
+      await this.postHoneyPurchaseOnQc(tenantId, can.grn, updated, userId);
+    }
 
     const qcSticker = pass
       ? {
@@ -589,21 +609,73 @@ export class ManufacturingProcureV2Service {
     };
   }
 
-  async getPartnerLedger(tenantId: string, partnerId: string) {
-    const entries = await this.prisma.manufacturePartnerLedgerEntry.findMany({
-      where: { tenantId, partnerId },
-      orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
-      take: 100,
-    });
-    const balance = entries[0]?.balanceAfter ? Number(entries[0].balanceAfter) : 0;
+  async getPartnerLedger(
+    tenantId: string,
+    partnerId: string,
+    query?: {
+      page?: number;
+      limit?: number;
+      dateFrom?: string;
+      dateTo?: string;
+      entryType?: string;
+      legalEntityId?: string;
+    },
+  ) {
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(5000, Math.max(1, query?.limit ?? 25));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.ManufacturePartnerLedgerEntryWhereInput = {
+      tenantId,
+      partnerId,
+    };
+
+    if (query?.entryType && query.entryType !== 'all') {
+      where.entryType = query.entryType as ManufactureLedgerEntryType;
+    }
+
+    if (query?.legalEntityId) {
+      where.legalEntityId = query.legalEntityId;
+    }
+
+    if (query?.dateFrom || query?.dateTo) {
+      where.entryDate = {};
+      if (query.dateFrom) {
+        where.entryDate.gte = new Date(query.dateFrom);
+      }
+      if (query.dateTo) {
+        const to = new Date(query.dateTo);
+        to.setHours(23, 59, 59, 999);
+        where.entryDate.lte = to;
+      }
+    }
+
+    const [total, entries, latestEntry] = await Promise.all([
+      this.prisma.manufacturePartnerLedgerEntry.count({ where }),
+      this.prisma.manufacturePartnerLedgerEntry.findMany({
+        where,
+        orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.manufacturePartnerLedgerEntry.findFirst({
+        where: query?.legalEntityId
+          ? { tenantId, partnerId, legalEntityId: query.legalEntityId }
+          : { tenantId, partnerId },
+        orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
+        select: { balanceAfter: true },
+      }),
+    ]);
+
+    const balance = latestEntry?.balanceAfter ? Number(latestEntry.balanceAfter) : 0;
 
     let availableSchemeReward = 0;
+    let availableOpenCredit = 0;
     try {
-      const schemeRewards = await this.prisma.manufactureCreditNote.findMany({
+      const openCreditNotes = await this.prisma.manufactureCreditNote.findMany({
         where: {
           tenantId,
           partnerId,
-          schemeId: { not: null },
           status: {
             in: [
               ManufactureCreditNoteStatus.OPEN,
@@ -612,24 +684,606 @@ export class ManufacturingProcureV2Service {
           },
         },
       });
-      availableSchemeReward = schemeRewards.reduce(
+      availableOpenCredit = openCreditNotes.reduce(
         (s, cn) => s + Number(cn.balanceRemaining),
         0,
       );
+      availableSchemeReward = openCreditNotes
+        .filter((cn) => cn.schemeId != null)
+        .reduce((s, cn) => s + Number(cn.balanceRemaining), 0);
     } catch {
       availableSchemeReward = 0;
+      availableOpenCredit = 0;
     }
 
-    return {
-      entries: entries.map((e) => ({
-        ...e,
+    const mapped = entries.map((e) => ({
+      ...e,
+      debit: Number(e.debit),
+      credit: Number(e.credit),
+      balanceAfter: Number(e.balanceAfter),
+    }));
+
+    const balanceScopeWhere: Prisma.ManufacturePartnerLedgerEntryWhereInput = query?.legalEntityId
+      ? { tenantId, partnerId, legalEntityId: query.legalEntityId }
+      : { tenantId, partnerId };
+
+    const allForDisplay = await this.prisma.manufacturePartnerLedgerEntry.findMany({
+      where: balanceScopeWhere,
+      orderBy: [{ entryDate: 'asc' }, { createdAt: 'asc' }],
+      take: 5000,
+      select: {
+        id: true,
+        entryType: true,
+        debit: true,
+        credit: true,
+        balanceAfter: true,
+        entryDate: true,
+        createdAt: true,
+      },
+    });
+    const displayBalanceMap = computePartnerLedgerDisplayBalances(
+      allForDisplay.map((e) => ({
+        id: e.id,
+        entryType: e.entryType,
         debit: Number(e.debit),
         credit: Number(e.credit),
         balanceAfter: Number(e.balanceAfter),
+        entryDate: e.entryDate,
+        createdAt: e.createdAt,
       })),
-      balance,
+    );
+
+    const sourceContext = await buildLedgerSourceContext(tenantId, mapped, {
+      loadBills: async (ids) => {
+        if (!ids.length) return [];
+        const rows = await this.prisma.manufactureSupplyBill.findMany({
+          where: { tenantId, id: { in: ids } },
+          select: { id: true, billNo: true, billDate: true },
+        });
+        return rows;
+      },
+      loadBillsByNo: async (nos) => {
+        if (!nos.length) return [];
+        const rows = await this.prisma.manufactureSupplyBill.findMany({
+          where: { tenantId, billNo: { in: nos } },
+          select: { id: true, billNo: true, billDate: true },
+        });
+        return rows;
+      },
+      loadCreditNotes: async (ids) => {
+        if (!ids.length) return [];
+        const rows = await this.prisma.manufactureCreditNote.findMany({
+          where: { tenantId, id: { in: ids } },
+          select: {
+            id: true,
+            cnNo: true,
+            schemeId: true,
+            sourceBillIds: true,
+          },
+        });
+        const schemeIds = [...new Set(rows.map((r) => r.schemeId).filter(Boolean))] as string[];
+        const schemes = schemeIds.length
+          ? await this.prisma.manufactureSalesScheme.findMany({
+              where: { tenantId, id: { in: schemeIds } },
+              select: { id: true, name: true },
+            })
+          : [];
+        const schemeNames = new Map(schemes.map((s) => [s.id, s.name]));
+        return rows.map((row) => ({
+          id: row.id,
+          cnNo: row.cnNo,
+          schemeId: row.schemeId,
+          schemeName: row.schemeId ? schemeNames.get(row.schemeId) ?? null : null,
+          sourceBillIds: row.sourceBillIds,
+        }));
+      },
+      loadRewardApplications: async (creditNoteIds) => {
+        if (!creditNoteIds.length) return [];
+        const rows = await this.prisma.manufactureCreditNoteApplication.findMany({
+          where: { tenantId, creditNoteId: { in: creditNoteIds } },
+          select: {
+            creditNoteId: true,
+            supplyBillId: true,
+            amount: true,
+          },
+          orderBy: { appliedAt: 'desc' },
+        });
+        return rows.map((row) => ({
+          creditNoteId: row.creditNoteId,
+          supplyBillId: row.supplyBillId,
+          amount: Number(row.amount),
+        }));
+      },
+    });
+
+    const enriched = mapped.map((e) => ({
+      ...e,
+      displayBalanceAfter: displayBalanceMap.get(e.id) ?? e.balanceAfter,
+      memoEntry: !partnerLedgerEntryAffectsBookBalance(e.entryType),
+      clearSource: buildLedgerClearSource(e, sourceContext),
+    }));
+
+    const [
+      purchaseAgg,
+      paymentAgg,
+      receiptAgg,
+      salesAgg,
+    ] = await Promise.all([
+      this.prisma.manufacturePartnerLedgerEntry.aggregate({
+        where: { ...where, entryType: ManufactureLedgerEntryType.GRN_PAYABLE },
+        _sum: { debit: true },
+      }),
+      this.prisma.manufacturePartnerLedgerEntry.aggregate({
+        where: {
+          ...where,
+          entryType: {
+            in: [
+              ManufactureLedgerEntryType.PAYMENT,
+              ManufactureLedgerEntryType.ADVANCE_PAID,
+            ],
+          },
+        },
+        _sum: { credit: true },
+      }),
+      this.prisma.manufacturePartnerLedgerEntry.aggregate({
+        where: { ...where, entryType: ManufactureLedgerEntryType.RECEIPT },
+        _sum: { credit: true },
+      }),
+      this.prisma.manufacturePartnerLedgerEntry.aggregate({
+        where: { ...where, entryType: ManufactureLedgerEntryType.SALE_RECEIVABLE },
+        _sum: { debit: true },
+      }),
+    ]);
+
+    const totalPurchases = Number(purchaseAgg._sum.debit ?? 0);
+    const totalPayments = Number(paymentAgg._sum.credit ?? 0);
+    const totalReceipts = Number(receiptAgg._sum.credit ?? 0);
+    const totalSales = Number(salesAgg._sum.debit ?? 0);
+
+    const pageDebit = enriched.reduce((s, e) => s + e.debit, 0);
+    const pageCredit = enriched.reduce((s, e) => s + e.credit, 0);
+
+    const bookBalance = balance;
+    const walletCredits = Math.round(availableOpenCredit * 100) / 100;
+
+    return {
+      entries: enriched,
+      balance: bookBalance,
+      bookBalance,
+      walletCredits,
+      availableOpenCredit: walletCredits,
+      totalPurchases: Math.round(totalPurchases * 100) / 100,
+      totalPayments: Math.round(totalPayments * 100) / 100,
+      totalSales: Math.round(totalSales * 100) / 100,
+      totalReceipts: Math.round(totalReceipts * 100) / 100,
       availableSchemeReward: Math.round(availableSchemeReward * 100) / 100,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+      pageTotals: {
+        debit: Math.round(pageDebit * 100) / 100,
+        credit: Math.round(pageCredit * 100) / 100,
+        count: enriched.length,
+      },
     };
+  }
+
+  async getPartnerLedgerStatement(
+    tenantId: string,
+    partnerId: string,
+    query?: { dateFrom?: string; dateTo?: string; legalEntityId?: string },
+  ) {
+    const partner = await this.prisma.businessPartner.findFirst({
+      where: { id: partnerId, tenantId, deletedAt: null },
+      include: {
+        roles: true,
+        addresses: {
+          where: { deletedAt: null },
+          orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+        },
+      },
+    });
+    if (!partner) throw new NotFoundException('Partner not found');
+
+    const isCustomer = partner.roles.some(
+      (r) => r.role === PartnerRole.CUSTOMER || r.role === PartnerRole.CUSTOMER_VENDOR,
+    );
+    const isReceivable = isCustomer;
+
+    const baseWhere: Prisma.ManufacturePartnerLedgerEntryWhereInput = {
+      tenantId,
+      partnerId,
+      ...(query?.legalEntityId ? { legalEntityId: query.legalEntityId } : {}),
+    };
+
+    const where: Prisma.ManufacturePartnerLedgerEntryWhereInput = { ...baseWhere };
+
+    if (query?.dateFrom || query?.dateTo) {
+      where.entryDate = {};
+      if (query.dateFrom) where.entryDate.gte = new Date(query.dateFrom);
+      if (query.dateTo) {
+        const to = new Date(query.dateTo);
+        to.setHours(23, 59, 59, 999);
+        where.entryDate.lte = to;
+      }
+    }
+
+    const openingWhere: Prisma.ManufacturePartnerLedgerEntryWhereInput = { ...baseWhere };
+    if (query?.dateFrom) {
+      openingWhere.entryDate = { lt: new Date(query.dateFrom) };
+    }
+
+    const [entries, openingEntry, latestEntry, settings] = await Promise.all([
+      this.prisma.manufacturePartnerLedgerEntry.findMany({
+        where,
+        orderBy: [{ entryDate: 'asc' }, { createdAt: 'asc' }],
+        take: 5000,
+      }),
+      query?.dateFrom
+        ? this.prisma.manufacturePartnerLedgerEntry.findFirst({
+            where: openingWhere,
+            orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
+            select: { balanceAfter: true },
+          })
+        : Promise.resolve(null),
+      this.prisma.manufacturePartnerLedgerEntry.findFirst({
+        where: baseWhere,
+        orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
+        select: { balanceAfter: true },
+      }),
+      this.prisma.manufactureSettings.findUnique({ where: { tenantId } }),
+    ]);
+
+    const mapped = entries.map((e) => ({
+      ...e,
+      debit: Number(e.debit),
+      credit: Number(e.credit),
+      balanceAfter: Number(e.balanceAfter),
+    }));
+
+    const sourceContext = await buildLedgerSourceContext(tenantId, mapped, {
+      loadBills: async (ids) => {
+        if (!ids.length) return [];
+        return this.prisma.manufactureSupplyBill.findMany({
+          where: { tenantId, id: { in: ids } },
+          select: { id: true, billNo: true, billDate: true },
+        });
+      },
+      loadBillsByNo: async (nos) => {
+        if (!nos.length) return [];
+        return this.prisma.manufactureSupplyBill.findMany({
+          where: { tenantId, billNo: { in: nos } },
+          select: { id: true, billNo: true, billDate: true },
+        });
+      },
+      loadCreditNotes: async (ids) => {
+        if (!ids.length) return [];
+        const rows = await this.prisma.manufactureCreditNote.findMany({
+          where: { tenantId, id: { in: ids } },
+          select: { id: true, cnNo: true, schemeId: true, sourceBillIds: true },
+        });
+        const schemeIds = [...new Set(rows.map((r) => r.schemeId).filter(Boolean))] as string[];
+        const schemes = schemeIds.length
+          ? await this.prisma.manufactureSalesScheme.findMany({
+              where: { tenantId, id: { in: schemeIds } },
+              select: { id: true, name: true },
+            })
+          : [];
+        const schemeNames = new Map(schemes.map((s) => [s.id, s.name]));
+        return rows.map((row) => ({
+          id: row.id,
+          cnNo: row.cnNo,
+          schemeId: row.schemeId,
+          schemeName: row.schemeId ? schemeNames.get(row.schemeId) ?? null : null,
+          sourceBillIds: row.sourceBillIds,
+        }));
+      },
+      loadRewardApplications: async (creditNoteIds) => {
+        if (!creditNoteIds.length) return [];
+        const rows = await this.prisma.manufactureCreditNoteApplication.findMany({
+          where: { tenantId, creditNoteId: { in: creditNoteIds } },
+          select: { creditNoteId: true, supplyBillId: true, amount: true },
+          orderBy: { appliedAt: 'desc' },
+        });
+        return rows.map((row) => ({
+          creditNoteId: row.creditNoteId,
+          supplyBillId: row.supplyBillId,
+          amount: Number(row.amount),
+        }));
+      },
+    });
+
+    const enriched = mapped.map((e) => ({
+      ...e,
+      clearSource: buildLedgerClearSource(e, sourceContext),
+    }));
+
+    const [
+      purchaseAgg,
+      paymentAgg,
+      receiptAgg,
+      salesAgg,
+    ] = await Promise.all([
+      this.prisma.manufacturePartnerLedgerEntry.aggregate({
+        where: { ...where, entryType: ManufactureLedgerEntryType.GRN_PAYABLE },
+        _sum: { debit: true },
+      }),
+      this.prisma.manufacturePartnerLedgerEntry.aggregate({
+        where: {
+          ...where,
+          entryType: {
+            in: [ManufactureLedgerEntryType.PAYMENT, ManufactureLedgerEntryType.ADVANCE_PAID],
+          },
+        },
+        _sum: { credit: true },
+      }),
+      this.prisma.manufacturePartnerLedgerEntry.aggregate({
+        where: { ...where, entryType: ManufactureLedgerEntryType.RECEIPT },
+        _sum: { credit: true },
+      }),
+      this.prisma.manufacturePartnerLedgerEntry.aggregate({
+        where: { ...where, entryType: ManufactureLedgerEntryType.SALE_RECEIVABLE },
+        _sum: { debit: true },
+      }),
+    ]);
+
+    const periodDebit = enriched.reduce((s, e) => s + e.debit, 0);
+    const periodCredit = enriched.reduce((s, e) => s + e.credit, 0);
+    const openingBalance = openingEntry ? Number(openingEntry.balanceAfter) : 0;
+    const closingBalance = enriched.length
+      ? enriched[enriched.length - 1].balanceAfter
+      : openingEntry
+        ? Number(openingEntry.balanceAfter)
+        : latestEntry
+          ? Number(latestEntry.balanceAfter)
+          : 0;
+
+    let openBills: Array<{
+      billNo: string;
+      billDate: Date | null;
+      dueDate: Date | null;
+      grandTotal: number;
+      balanceDue: number;
+      amountPaid: number;
+    }> = [];
+    if (isReceivable) {
+      const bills = await this.prisma.manufactureSupplyBill.findMany({
+        where: {
+          tenantId,
+          partnerId,
+          balanceDue: { gt: 0 },
+          status: {
+            notIn: [ManufactureSupplyBillStatus.CANCELLED, ManufactureSupplyBillStatus.INVOICED],
+          },
+        },
+        orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
+        select: {
+          billNo: true,
+          billDate: true,
+          dueDate: true,
+          grandTotal: true,
+          balanceDue: true,
+          amountPaid: true,
+        },
+      });
+      openBills = bills.map((b) => ({
+        billNo: b.billNo,
+        billDate: b.billDate,
+        dueDate: b.dueDate,
+        grandTotal: Number(b.grandTotal),
+        balanceDue: Number(b.balanceDue),
+        amountPaid: Number(b.amountPaid),
+      }));
+    }
+
+    const branding = brandingFromSettings(settings);
+    const addr = partner.addresses[0];
+    const addressLine = addr
+      ? [addr.addressLine1, addr.city, addr.district, addr.state, addr.pincode]
+          .filter(Boolean)
+          .join(', ')
+      : null;
+
+    const generatedAt = new Date().toLocaleString('en-IN', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+
+    const periodLabel =
+      query?.dateFrom && query?.dateTo
+        ? `${query.dateFrom} to ${query.dateTo}`
+        : query?.dateFrom
+          ? `from ${query.dateFrom}`
+          : query?.dateTo
+            ? `up to ${query.dateTo}`
+            : 'all dates';
+
+    const html = renderPartnerLedgerStatementHtml({
+      branding,
+      partner: {
+        displayName: partner.displayName,
+        code: partner.code,
+        mobile: partner.mobile,
+        gstin: partner.gstin,
+        addressLine,
+      },
+      period: { from: query?.dateFrom, to: query?.dateTo },
+      isReceivable,
+      openingBalance,
+      closingBalance,
+      totals: {
+        sales: Math.round(Number(salesAgg._sum.debit ?? 0) * 100) / 100,
+        receipts: Math.round(Number(receiptAgg._sum.credit ?? 0) * 100) / 100,
+        purchases: Math.round(Number(purchaseAgg._sum.debit ?? 0) * 100) / 100,
+        payments: Math.round(Number(paymentAgg._sum.credit ?? 0) * 100) / 100,
+        debit: Math.round(periodDebit * 100) / 100,
+        credit: Math.round(periodCredit * 100) / 100,
+      },
+      entries: enriched,
+      openBills,
+      generatedAt,
+    });
+
+    const openDue = openBills.reduce((s, b) => s + b.balanceDue, 0);
+
+    return {
+      html,
+      partner: {
+        id: partner.id,
+        displayName: partner.displayName,
+        code: partner.code,
+        mobile: partner.mobile,
+        isReceivable,
+      },
+      period: { from: query?.dateFrom ?? null, to: query?.dateTo ?? null, label: periodLabel },
+      openingBalance,
+      closingBalance,
+      currentBalance: latestEntry ? Number(latestEntry.balanceAfter) : 0,
+      entryCount: enriched.length,
+      totals: {
+        sales: Math.round(Number(salesAgg._sum.debit ?? 0) * 100) / 100,
+        receipts: Math.round(Number(receiptAgg._sum.credit ?? 0) * 100) / 100,
+        purchases: Math.round(Number(purchaseAgg._sum.debit ?? 0) * 100) / 100,
+        payments: Math.round(Number(paymentAgg._sum.credit ?? 0) * 100) / 100,
+      },
+      openDue: Math.round(openDue * 100) / 100,
+      whatsappMessage: buildPartnerLedgerWhatsAppMessage({
+        companyName: branding.legalName || 'Manufacturing ERP',
+        partnerName: partner.displayName,
+        partnerCode: partner.code,
+        periodLabel,
+        isReceivable,
+        openingBalance,
+        closingBalance,
+        totalSales: Number(salesAgg._sum.debit ?? 0),
+        totalReceipts: Number(receiptAgg._sum.credit ?? 0),
+        totalPurchases: Number(purchaseAgg._sum.debit ?? 0),
+        totalPayments: Number(paymentAgg._sum.credit ?? 0),
+        entryCount: enriched.length,
+        openDue,
+      }),
+    };
+  }
+
+  async sharePartnerLedgerWhatsApp(
+    tenantId: string,
+    partnerId: string,
+    query?: { dateFrom?: string; dateTo?: string },
+  ) {
+    const statement = await this.getPartnerLedgerStatement(tenantId, partnerId, query);
+    const phone = statement.partner.mobile?.replace(/\D/g, '').slice(-10);
+    const message = statement.whatsappMessage;
+
+    if (!phone || !/^[6-9]\d{9}$/.test(phone)) {
+      return {
+        sent: false,
+        message,
+        whatsappUrl: `https://wa.me/?text=${encodeURIComponent(message)}`,
+        hint: 'Partner mobile not set — opened WhatsApp without recipient. Add mobile on partner profile.',
+        statement,
+      };
+    }
+
+    const creds = this.whatsapp.globalCreds();
+    if (creds) {
+      try {
+        const result = await this.whatsapp.sendTextMessage({ creds, to: phone, text: message });
+        return { sent: true, to: phone, message, result, statement };
+      } catch {
+        // fall through to wa.me link
+      }
+    }
+
+    const link = this.whatsapp.waMeLink(phone, message);
+    const whatsappUrl = link.mode === 'link' ? link.url : undefined;
+    return {
+      sent: false,
+      to: phone,
+      message,
+      whatsappUrl,
+      hint: 'Opened WhatsApp — attach the PDF statement after saving from Print → Save as PDF',
+      statement,
+    };
+  }
+
+  /** Raw honey farmer purchase — 0% GST, posts once per QC-approved can. */
+  private async postHoneyPurchaseOnQc(
+    tenantId: string,
+    grn: { id: string; grnNo: string; supplierId: string | null; purchaseOrderId: string | null },
+    can: { id: string; canNo: string; lineAmount: unknown; netWeightKg: unknown; ratePerKg: unknown },
+    userId?: string,
+  ) {
+    if (!grn.supplierId) return;
+
+    const legacyBulk = await this.prisma.manufacturePartnerLedgerEntry.findFirst({
+      where: {
+        tenantId,
+        partnerId: grn.supplierId,
+        entryType: ManufactureLedgerEntryType.GRN_PAYABLE,
+        refType: 'GRN',
+        refId: grn.id,
+      },
+    });
+    if (legacyBulk) return;
+
+    const existing = await this.prisma.manufacturePartnerLedgerEntry.findFirst({
+      where: {
+        tenantId,
+        partnerId: grn.supplierId,
+        entryType: ManufactureLedgerEntryType.GRN_PAYABLE,
+        refType: 'HONEY_CAN',
+        refId: can.id,
+      },
+    });
+    if (existing) return;
+
+    const amount = Number(can.lineAmount);
+    if (amount <= 0) return;
+
+    const netKg = Number(can.netWeightKg);
+    const rate = can.ratePerKg ? Number(can.ratePerKg) : 0;
+    const poRef = grn.purchaseOrderId ? ' · PO linked' : '';
+
+    await this.postLedgerEntry(tenantId, grn.supplierId, {
+      entryType: ManufactureLedgerEntryType.GRN_PAYABLE,
+      refType: 'HONEY_CAN',
+      refId: can.id,
+      refNo: grn.grnNo,
+      debit: amount,
+      credit: 0,
+      notes: `Purchase ${grn.grnNo} · ${can.canNo} · ${netKg} kg @ ₹${rate}/kg · raw honey 0% GST${poRef}`,
+      createdBy: userId,
+    });
+  }
+
+  async postVendorPayable(
+    tenantId: string,
+    partnerId: string,
+    opts: {
+      amount: number;
+      refType: string;
+      refId: string;
+      refNo: string;
+      notes?: string;
+      entryDate?: Date;
+    },
+    userId?: string,
+  ) {
+    return this.postLedgerEntry(tenantId, partnerId, {
+      entryType: ManufactureLedgerEntryType.GRN_PAYABLE,
+      refType: opts.refType,
+      refId: opts.refId,
+      refNo: opts.refNo,
+      debit: opts.amount,
+      credit: 0,
+      notes: opts.notes,
+      entryDate: opts.entryDate,
+      createdBy: userId,
+    });
   }
 
   async recordPartnerPayment(tenantId: string, dto: RecordPartnerPaymentDto, userId?: string) {
@@ -727,6 +1381,7 @@ export class ManufacturingProcureV2Service {
             'manufacture.po.l2',
             'manufacture.production',
             'manufacture.bom',
+            'manufacture.expense.manage',
           ],
           approvalLevel: 'L2',
           demoLogin: { mobile: '9876543212', mpin: '3212' },
@@ -734,10 +1389,33 @@ export class ManufacturingProcureV2Service {
         {
           code: 'MFG_STORE_KEEPER',
           name: 'Store Keeper',
-          description: 'GRN receive, can weighment, packaging inward',
-          permissions: ['manufacture.read', 'manufacture.grn', 'manufacture.po'],
+          description: 'GRN receive, stock transfer dispatch/receive, packaging inward',
+          permissions: [
+            'manufacture.read',
+            'manufacture.grn',
+            'manufacture.po',
+            'manufacture.warehouse.read',
+            'manufacture.warehouse.transfer',
+            'manufacture.warehouse.receive',
+          ],
           approvalLevel: null,
           demoLogin: { mobile: '9876543213', mpin: '3213' },
+        },
+        {
+          code: 'MFG_WAREHOUSE_SUPERVISOR',
+          name: 'Warehouse Supervisor',
+          description: 'Multi-state godowns — GST profiles, approve & monitor transfers',
+          permissions: [
+            'manufacture.read',
+            'manufacture.grn',
+            'manufacture.warehouse.read',
+            'manufacture.warehouse.manage',
+            'manufacture.warehouse.transfer',
+            'manufacture.warehouse.transfer.approve',
+            'manufacture.warehouse.receive',
+          ],
+          approvalLevel: 'Transfer L1',
+          demoLogin: { mobile: '9876543219', mpin: '3219' },
         },
         {
           code: 'MFG_QC_INSPECTOR',
@@ -761,10 +1439,27 @@ export class ManufacturingProcureV2Service {
             'manufacture.sales.invoice',
             'manufacture.expense.read',
             'manufacture.expense.manage',
+            'manufacture.expense.approve',
             'manufacture.reports',
           ],
           approvalLevel: null,
           demoLogin: { mobile: '9876543215', mpin: '3215' },
+        },
+        {
+          code: 'MFG_BRANCH_MANAGER',
+          name: 'Branch Manager',
+          description: 'Retail branch desk — sales, stock, team & branch settings (mobile MPIN)',
+          permissions: [
+            'manufacture.read',
+            'manufacture.branch.sales',
+            'manufacture.branch.stock_request',
+            'manufacture.branch.manage',
+            'manufacture.expense.manage',
+            'manufacture.hrm.attendance.self',
+            'manufacture.hrm.leave.self',
+          ],
+          approvalLevel: null,
+          demoLogin: { mobile: '9876543299', mpin: '3299' },
         },
         {
           code: 'MFG_SALES_EXEC',
@@ -790,10 +1485,22 @@ export class ManufacturingProcureV2Service {
         {
           code: 'MFG_HR_MANAGER',
           name: 'HR Manager',
-          description: 'Employees, wages, role assignment',
+          description: 'Employees, wages, role & warehouse assignment',
           permissions: ['manufacture.read', 'manufacture.hrm.read', 'manufacture.hrm.manage'],
           approvalLevel: null,
           demoLogin: { mobile: '9876543218', mpin: '3218' },
+        },
+        {
+          code: 'MFG_EMPLOYEE',
+          name: 'Employee (self-service)',
+          description: 'Attendance, leave — optional warehouse scope when assigned',
+          permissions: [
+            'manufacture.read',
+            'manufacture.hrm.attendance.self',
+            'manufacture.hrm.leave.self',
+          ],
+          approvalLevel: null,
+          demoLogin: null,
         },
       ],
     };

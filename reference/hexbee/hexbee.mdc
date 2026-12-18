@@ -1,0 +1,12 @@
+---
+description: HexBee store theme — design source of truth and porting rules
+globs: apps/web/src/components/shop/hexbee/**,apps/web/src/components/shop/hexbee-*.tsx,apps/web/src/lib/store-theme.ts,apps/web/src/app/globals.css
+alwaysApply: false
+---
+- For the HexBee theme, `reference/hexbee/hexbee-store.html` is the design source of truth. `reference/hexbee/parts/*` are the same code split by area; `reference/hexbee/DESIGN_SPEC.md` lists exact tokens, sizes and timings.
+- Never simplify, redraw or "clean up" SVG paths, gradients, class names, keyframes or timing constants. Copy them verbatim.
+- All illustration colours come from the shared defs in `parts/art-defs.svg`; render them once via `<HexBeeArtDefs/>` (not inside display:none).
+- HexBee CSS is scoped under `html[data-store-theme='hexbee']`; keyframes are global with an `hb-` prefix.
+- Product data, cart, coupons, pincode and payments must use Gumasta APIs/stores — the reference's sample data and localStorage logic are placeholders only.
+- Mobile app mode is ≤760px and must match the reference: app header, bottom tab bar, sticky cart bar, bottom sheets.
+- Respect prefers-reduced-motion exactly as the reference does.

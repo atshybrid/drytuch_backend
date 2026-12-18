@@ -1,0 +1,3 @@
+ALTER TABLE cafe.cafe_menu_items
+  ADD COLUMN IF NOT EXISTS pass_group VARCHAR(50),
+  ADD COLUMN IF NOT EXISTS meal_size VARCHAR(10);

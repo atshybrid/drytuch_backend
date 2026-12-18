@@ -1,0 +1,37 @@
+// Resolve Node for Gradle (.execute() does not load nvm/fnm shell PATH).
+def resolveGumastaNodeBinary() {
+    def fromEnv = System.getenv("NODE_BINARY")
+    if (fromEnv != null && !fromEnv.trim().isEmpty()) {
+        return fromEnv.trim()
+    }
+    def home = System.getenv("HOME")
+    if (home != null) {
+        def nvmRoot = new File(home, ".nvm/versions/node")
+        if (nvmRoot.isDirectory()) {
+            def versions = nvmRoot.listFiles()?.findAll { it.isDirectory() }
+            if (versions != null && !versions.isEmpty()) {
+                versions.sort { a, b -> b.name.compareTo(a.name) }
+                def nodeFile = new File(versions[0], "bin/node")
+                if (nodeFile.isFile()) {
+                    return nodeFile.absolutePath
+                }
+            }
+        }
+        def fnm = new File(home, ".local/share/fnm")
+        if (fnm.isDirectory()) {
+            def aliases = new File(fnm, "aliases/default/bin/node")
+            if (aliases.isFile()) {
+                return aliases.absolutePath
+            }
+        }
+    }
+    for (def path : ["/opt/homebrew/bin/node", "/usr/local/bin/node"]) {
+        def f = new File(path)
+        if (f.isFile()) {
+            return f.absolutePath
+        }
+    }
+    return "node"
+}
+
+ext.gumastaNodeBinary = resolveGumastaNodeBinary()

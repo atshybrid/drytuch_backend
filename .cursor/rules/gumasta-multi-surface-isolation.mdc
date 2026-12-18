@@ -1,0 +1,39 @@
+---
+description: Multi-industry monorepo — one surface must not break another (CSS, API, mobile)
+alwaysApply: true
+---
+
+# Multi-surface isolation (Gumasta)
+
+One repo, many **products** (manufacturing ERP, cafe, ecommerce/HexBee shop, salon, platform admin, mobile APK). While you work on **one** surface, **others must keep working**.
+
+## Surfaces (do not cross-contaminate)
+
+| Surface | Web marker | API / client |
+|--------|------------|--------------|
+| Manufacturing desk | `[data-mfg-desk]`, route `(manufacturing)/`, middleware `x-gumasta-surface: mfg-desk` | Same Nest; tenant JWT |
+| Tenant shop / HexBee | `[data-store-theme='hexbee']`, `.hexbee-shell` | Store routes, custom domain |
+| Cafe / salon / etc. | Own layout + theme tokens | Tenant-scoped modules |
+| Mobile | `apps/mobile` — **platform API host only** | Not tenant custom domain for base URL |
+| Platform admin | `gumasta.amoghnya.in`, superadmin routes | Platform JWT |
+
+## CSS rules (web)
+
+1. **Never add global selectors** in `globals.css`, `hexbee-reference.css`, or shop themes that match Tailwind utilities or generic names: `.grid`, `.card`, `.chip`, `.tag`, `input`, `button` **without** a surface prefix.
+2. **Shop / HexBee** styles → scope under `html[data-store-theme='hexbee'] .hexbee-shell …` (or a dedicated prefix like `.hb-prod-`).
+3. **Manufacturing** → use `MfgInput`, `MfgCard`, `MfgBtn`, `[data-mfg-form-grid]`; avoid reusing shop class names.
+4. **Do not** `@import` shop reference CSS into manufacturing-only bundles without scoping (today: single `globals.css` — scoping is mandatory).
+5. Before merging web UI changes, smoke **two URLs**: manufacturing path (e.g. `/manufacturing/hrm/employees/new`) **and** one unrelated surface if you touched shared CSS.
+
+## Code & data rules
+
+1. **Tenant / industry** — backend filters by `tenantId`; never assume one demo tenant for all features.
+2. **Mobile login** — pass `tenantId` when same mobile exists on multiple companies (manufacturing login body).
+3. **Seeds / wipes** — manufacturing reset scripts do not wipe cafe tenants; see `gumasta-local-database.mdc`.
+4. **Minimal diff** — fix the surface you were asked for; do not refactor another industry “while here”.
+
+## Agent checklist when editing `apps/web`
+
+- Touched `*.css` or shared `components/`? → Confirm no unscoped `.grid` / `.card`.
+- Touched `manufacturing/**` only? → Do not change shop theme files unless scoped shop bug.
+- User reports “ERP layout broken on COF” after shop work? → Check HexBee global CSS leak first.

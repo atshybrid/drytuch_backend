@@ -242,3 +242,28 @@ export class AddAliasDto {
   @IsString()
   language?: string;
 }
+
+export class GlobalProductListDto {
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  page?: number;
+
+  @ApiPropertyOptional({ default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  limit?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @ApiPropertyOptional({
+    example: 'DISTRIBUTOR',
+    description: 'Filter catalog by industry (voice masters)',
+  })
+  @IsOptional()
+  @IsString()
+  industryCode?: string;
+}

@@ -1,4 +1,6 @@
 # Dependencies
+backups/
+
 node_modules/
 .pnpm-store/
 
@@ -17,10 +19,13 @@ deploy/
 .env
 .env.local
 .env.*.local
+.local-db-industry
 
 # IDE
 .idea/
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 *.swp
 *.swo
 
@@ -42,3 +47,8 @@ packages/database/prisma/migrations/**/migration_lock.toml
 
 # Misc
 *.tsbuildinfo
+
+# Local storefront uploads
+uploads/
+apps/api/uploads/
+infrastructure/coolify/.deploy-remote-body.ready.sh

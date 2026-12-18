@@ -1,0 +1,215 @@
+declare global {
+  interface Window {
+    fbq?: (...args: unknown[]) => void;
+    _fbq?: (...args: unknown[]) => void;
+    __gumastaMetaPixelId?: string;
+  }
+}
+
+import { metaPurchaseEventId } from '@/lib/meta-attribution';
+
+/** Set NEXT_PUBLIC_META_TEST_EVENT_CODE when testing in Events Manager → Test Events. */
+export const META_TEST_EVENT_CODE =
+  process.env.NEXT_PUBLIC_META_TEST_EVENT_CODE?.trim() || '';
+
+type MetaProductPayload = {
+  id: string;
+  name: string;
+  price: number;
+  quantity?: number;
+};
+
+const pending: Array<() => void> = [];
+
+/** Flush events queued before fbevents.js finished loading. */
+export function flushMetaPixelQueue() {
+  while (pending.length) {
+    const fn = pending.shift();
+    try {
+      fn?.();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function metaProductId(id: string) {
+  return id.trim();
+}
+
+function metaContents(item: MetaProductPayload) {
+  const qty = item.quantity ?? 1;
+  const id = metaProductId(item.id);
+  return [{ id, quantity: qty }];
+}
+
+function whenFbqReady(run: () => void) {
+  if (typeof window === 'undefined') return;
+  if (typeof window.fbq === 'function') {
+    run();
+    return;
+  }
+  pending.push(run);
+  let tries = 0;
+  const tick = () => {
+    tries += 1;
+    if (typeof window.fbq === 'function') {
+      flushMetaPixelQueue();
+      return;
+    }
+    if (tries < 40) setTimeout(tick, 250);
+  };
+  setTimeout(tick, 100);
+}
+
+function fbqTrack(
+  event: string,
+  params?: Record<string, unknown>,
+  eventID?: string,
+) {
+  whenFbqReady(() => {
+    if (typeof window.fbq !== 'function') return;
+    if (eventID) {
+      window.fbq('track', event, params, { eventID });
+      return;
+    }
+    window.fbq('track', event, params);
+  });
+}
+
+function purchaseDedupeKey(orderId: string) {
+  return `nc_meta_purchase_v4:${orderId}`;
+}
+
+function alreadyTrackedPurchase(orderId: string) {
+  if (typeof window === 'undefined' || !orderId) return false;
+  try {
+    return window.localStorage.getItem(purchaseDedupeKey(orderId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markPurchaseTracked(orderId: string) {
+  try {
+    window.localStorage.setItem(purchaseDedupeKey(orderId), '1');
+  } catch {
+    /* private mode */
+  }
+}
+
+export function trackMetaViewContent(product: MetaProductPayload) {
+  const id = metaProductId(product.id);
+  fbqTrack('ViewContent', {
+    content_ids: [id],
+    contents: metaContents(product),
+    content_name: product.name,
+    content_type: 'product',
+    value: product.price,
+    currency: 'INR',
+  });
+}
+
+export function trackMetaAddToCart(item: {
+  productId: string;
+  name: string;
+  price: number;
+  quantity?: number;
+}) {
+  const qty = item.quantity ?? 1;
+  const id = metaProductId(item.productId);
+  fbqTrack('AddToCart', {
+    content_ids: [id],
+    contents: [{ id, quantity: qty }],
+    content_name: item.name,
+    content_type: 'product',
+    value: item.price * qty,
+    currency: 'INR',
+    num_items: qty,
+  });
+}
+
+export function trackMetaInitiateCheckout(cart: {
+  productIds: string[];
+  items?: Array<{ productId: string; quantity?: number }>;
+  value: number;
+  numItems: number;
+}) {
+  const ids = cart.productIds.map(metaProductId);
+  const contents =
+    cart.items?.map((i) => ({
+      id: metaProductId(i.productId),
+      quantity: i.quantity ?? 1,
+    })) ?? ids.map((id) => ({ id, quantity: 1 }));
+
+  fbqTrack('InitiateCheckout', {
+    content_ids: ids,
+    contents,
+    content_type: 'product',
+    value: cart.value,
+    currency: 'INR',
+    num_items: cart.numItems,
+  });
+}
+
+export function trackMetaPageView() {
+  fbqTrack('PageView');
+}
+
+export function trackMetaPurchase(order: {
+  value: number;
+  productIds: string[];
+  /** Order UUID — must match server CAPI event_id purchase_<id> */
+  orderId?: string;
+  items?: Array<{ productId: string; quantity?: number }>;
+}) {
+  const orderId = order.orderId?.trim() || '';
+  if (orderId && alreadyTrackedPurchase(orderId)) return;
+
+  const ids = order.productIds.map(metaProductId).filter(Boolean);
+  const contents =
+    order.items
+      ?.map((i) => ({
+        id: metaProductId(i.productId),
+        quantity: i.quantity ?? 1,
+      }))
+      .filter((c) => c.id) ?? ids.map((id) => ({ id, quantity: 1 }));
+
+  const value = Number(order.value);
+  if (!Number.isFinite(value) || value <= 0) return;
+
+  const params: Record<string, unknown> = {
+    content_ids: ids,
+    contents,
+    content_type: 'product',
+    value,
+    currency: 'INR',
+    num_items: contents.reduce((s, c) => s + c.quantity, 0),
+    ...(orderId ? { order_id: orderId } : {}),
+  };
+  const eventID = orderId ? metaPurchaseEventId(orderId) : undefined;
+  const pixelId =
+    typeof window !== 'undefined' ? window.__gumastaMetaPixelId : undefined;
+  const eventData: Record<string, string> = {
+    ...(eventID ? { eventID } : {}),
+    ...(META_TEST_EVENT_CODE ? { test_event_code: META_TEST_EVENT_CODE } : {}),
+  };
+
+  whenFbqReady(() => {
+    if (typeof window.fbq !== 'function') return;
+    if (orderId && alreadyTrackedPurchase(orderId)) return;
+    if (META_TEST_EVENT_CODE) {
+      try {
+        window.fbq('set', 'test_event_code', META_TEST_EVENT_CODE);
+      } catch {
+        /* older fbevents */
+      }
+    }
+    if (pixelId) {
+      window.fbq('trackSingle', pixelId, 'Purchase', params, eventData);
+    } else {
+      window.fbq('track', 'Purchase', params, eventData);
+    }
+    if (orderId) markPurchaseTracked(orderId);
+  });
+}

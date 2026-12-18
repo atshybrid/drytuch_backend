@@ -1,0 +1,31 @@
+---
+description: Gumasta agent workflow — dev vs maintenance vs release
+alwaysApply: true
+---
+
+# Agent workflow
+
+## Development (default)
+
+- One `DATABASE_URL` in root `.env`; API + Prisma + seeds use it.
+- Local API: `pnpm dev:api` (`:3000`). Web: `pnpm dev:web` (`:3100`).
+- Mobile desk: local API via adb reverse or LAN; see `local-dev-vs-release-api.mdc`.
+
+## Maintenance (server)
+
+- Normal deploy: `./infrastructure/coolify/deploy-remote.sh` (rsync + Docker rebuild).
+- Never add tenant DELETE / wipe SQL to deploy body scripts.
+- After deploy: health checks on `api.gumasta.amoghnya.in` and tenant manufacturing host.
+
+## Release (mobile)
+
+- Production APK/AAB bakes `api.gumasta.amoghnya.in` at build time — not the same as Metro debug.
+- Native module changes (e.g. vision-camera, ML Kit) require `pnpm android:run` or release Gradle build, not JS reload only.
+
+## Subagents (Cursor)
+
+- **explore** — find code paths quickly.
+- **ci-investigator** — one failed PR check.
+- **Bugbot** / **security-review** — only when user asks for review.
+
+Do not run destructive DB make targets unless user explicitly requests and backup is confirmed.

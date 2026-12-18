@@ -11,8 +11,11 @@ const DRYTUCH = {
   industryCode: 'ECOMMERCE',
   businessName: 'Drytuch',
   email: 'demo.drytuch@gumasta.demo',
-  mobile: '9100100005',
-  mpin: '1005',
+  /** Tenant phone (storefront resolve / DRYTUCH_TENANT_MOBILE) */
+  tenantMobile: '9100100005',
+  /** Store admin login */
+  mobile: '8282868389',
+  mpin: '1947',
   firstName: 'Drytuch',
   lastName: 'Admin',
 };
@@ -74,7 +77,7 @@ async function main() {
         where: { id: existingTenant.id },
         data: {
           businessName: DRYTUCH.businessName,
-          mobile: DRYTUCH.mobile,
+          mobile: DRYTUCH.tenantMobile,
           industryId: industry.id,
           status: EntityStatus.ACTIVE,
         },
@@ -83,7 +86,7 @@ async function main() {
         data: {
           industryId: industry.id,
           businessName: DRYTUCH.businessName,
-          mobile: DRYTUCH.mobile,
+          mobile: DRYTUCH.tenantMobile,
           email: DRYTUCH.email,
           status: EntityStatus.ACTIVE,
         },
@@ -116,6 +119,7 @@ async function main() {
     });
   }
 
+  // Free login mobile if held by another user (e.g. SuperAdmin) — DryTuch admin takes it
   await prisma.user.updateMany({
     where: { mobile: DRYTUCH.mobile, email: { not: DRYTUCH.email }, deletedAt: null },
     data: { mobile: null },

@@ -93,10 +93,18 @@ export class AiService {
     language: 'te' | 'en' | 'hi' | 'auto' = 'auto',
   ): Promise<AiAssistantAnswer> {
     const businessContext = await this.aiContext.buildBusinessContext(ctx);
+    return this.askAssistantWithContext(question, businessContext, language);
+  }
+
+  askAssistantWithContext(
+    question: string,
+    businessContext: BusinessAiContext | Record<string, unknown>,
+    language: 'te' | 'en' | 'hi' | 'auto' = 'auto',
+  ): Promise<AiAssistantAnswer> {
     return this.aiClient.postJson<AiAssistantAnswer>('/v1/assistant/answer', {
       question,
       language,
-      businessContext,
+      businessContext: businessContext as Record<string, unknown>,
     });
   }
 

@@ -3,7 +3,7 @@ import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Public } from '../../../common/decorators/auth.decorator';
 import { StoreCategoriesService } from '../services/store-categories.service';
 
-@ApiTags('DryTuch Store')
+@ApiTags('Ecommerce Storefront')
 @Public()
 @Controller('api/categories')
 export class StoreCategoriesController {

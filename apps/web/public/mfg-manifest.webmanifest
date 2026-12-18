@@ -1,0 +1,19 @@
+{
+  "name": "Manufacturing HRM",
+  "short_name": "Mfg HRM",
+  "description": "Attendance, leave & manufacturing desk on mobile",
+  "start_url": "/m/manufacturing",
+  "scope": "/m/manufacturing",
+  "display": "standalone",
+  "background_color": "#064e3b",
+  "theme_color": "#047857",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/Gumasta_ai.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

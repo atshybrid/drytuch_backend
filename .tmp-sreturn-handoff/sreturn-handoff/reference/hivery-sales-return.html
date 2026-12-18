@@ -1,0 +1,134 @@
+<title>Sales Return</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<style>
+/* Customer sales return (biller). Find bill → pick items + reason → refund method (manager approval if old bill or large refund) → slide to refund → credit note. */
+:root{--bg:#F1F5F0;--surf:#fff;--ink:#11261A;--mut:#6B7F70;--line:#E1E8DE;--g:#2E5E3E;--gd:#1B4128;--gs:#E4EFE6;--onG:#fff;--amber:#B7791F;--ambs:#FDF1D3;--red:#C23B2E;--reds:#FBE6E3;--track:#E6EDE4;--shade:rgba(17,38,26,.16);--bezel:#0B1410}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0E1813;--surf:#16251D;--ink:#EAF0E8;--mut:#9BB0A1;--line:#263A2F;--g:#5BBE87;--gd:#143222;--gs:#173226;--onG:#07130C;--amber:#E0A94A;--ambs:#3A2E12;--red:#EF7B6E;--reds:#3C1F1B;--track:#22352A;--shade:rgba(0,0,0,.5);--bezel:#050A07;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0E1813;--surf:#16251D;--ink:#EAF0E8;--mut:#9BB0A1;--line:#263A2F;--g:#5BBE87;--gd:#143222;--gs:#173226;--onG:#07130C;--amber:#E0A94A;--ambs:#3A2E12;--red:#EF7B6E;--reds:#3C1F1B;--track:#22352A;--shade:rgba(0,0,0,.5);--bezel:#050A07;color-scheme:dark}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font-family:'Figtree',system-ui,sans-serif;font-size:14px;padding-block:18px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;align-items:center;gap:10px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.demo{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}.demo button{height:32px;padding:0 12px;border-radius:99px;background:var(--surf);border:1px solid var(--line);font-weight:700;font-size:12px;color:var(--mut)}.demo button.on{background:var(--g);border-color:var(--g);color:var(--onG)}
+.cap{font-size:12px;color:var(--mut);text-align:center}
+.ph{width:100%;max-width:390px;height:790px;max-height:calc(100vh - 110px);min-height:600px;border-radius:42px;border:9px solid var(--bezel);background:var(--bg);position:relative;overflow:hidden;box-shadow:0 24px 60px var(--shade)}
+@media(max-width:430px){.ph{border-width:0;border-radius:0;max-height:none;height:calc(100vh - 170px);min-height:560px}}
+.sb{position:absolute;top:0;left:0;right:0;height:32px;padding:10px 24px 0;display:flex;justify-content:space-between;font-size:12px;font-weight:700;background:var(--bg);z-index:3}
+.pg{position:absolute;top:32px;left:0;right:0;bottom:0;display:flex;flex-direction:column}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.top{display:flex;align-items:center;gap:12px;padding:6px 16px 10px}.top .m{flex:1;min-width:0}.top h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.1}.top p{margin:1px 0 0;color:var(--mut);font-size:12.5px}
+.sq{width:42px;height:42px;border-radius:14px;background:var(--surf);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.seg{display:flex;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:3px;margin:0 16px 10px}.seg button{flex:1;height:38px;border-radius:11px;font-weight:700;color:var(--mut);display:flex;align-items:center;justify-content:center;gap:6px}.seg button.on{background:var(--gs);color:var(--g)}
+.stp{display:flex;align-items:center;padding:0 22px 12px}.stp .s{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:var(--mut)}.stp .s i{width:24px;height:24px;border-radius:50%;background:var(--track);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:800}.stp .s.d,.stp .s.c{color:var(--ink)}.stp .s.d i{background:var(--g);color:var(--onG)}.stp .s.c i{background:var(--surf);border:2px solid var(--g);color:var(--g)}.stp .l{flex:1;height:2px;background:var(--track);margin:0 8px}.stp .l.d{background:var(--g)}.stp i svg{width:13px;height:13px;stroke-width:3}
+.bd{flex:1;overflow-y:auto;padding:2px 16px 20px;scrollbar-width:none}.bd::-webkit-scrollbar{display:none}
+.sr{display:flex;gap:10px;margin-bottom:12px}.sr label{flex:1;display:flex;align-items:center;gap:8px;height:48px;border-radius:15px;background:var(--surf);border:1px solid var(--line);padding:0 12px;color:var(--mut)}.sr label:focus-within{border-color:var(--g)}.sr input{flex:1;min-width:0;border:0;background:none;outline:0;font:inherit;color:var(--ink);font-size:15px}.sr input::placeholder{color:var(--mut)}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding-inline:16px}.chips::-webkit-scrollbar{display:none}.chip{flex:none;height:36px;padding:0 14px;border-radius:99px;background:var(--surf);border:1px solid var(--line);font-weight:700;font-size:13px;color:var(--mut)}.chip.on{background:var(--g);border-color:var(--g);color:var(--onG)}
+.lab{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);margin:16px 2px 8px;display:flex;justify-content:space-between;align-items:center}.lab button{text-transform:none;letter-spacing:0;color:var(--g);font-size:13px;font-weight:800}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:20px;padding:14px 16px;margin-bottom:10px}
+.bill{display:block;width:100%;text-align:left}.bill .h{display:flex;align-items:baseline;gap:8px}.bill .h b{flex:1;font-size:16px;font-weight:800}.bill .h em{font-style:normal;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}.bill p{margin:3px 0 0;color:var(--mut);font-size:12.5px;font-variant-numeric:tabular-nums}
+.tags{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.tag{height:22px;padding:0 8px;border-radius:99px;background:var(--track);color:var(--mut);font-size:11.5px;font-weight:800;display:inline-flex;align-items:center}.tag.a{background:var(--ambs);color:var(--amber)}.tag.g{background:var(--gs);color:var(--g)}.tag.r{background:var(--reds);color:var(--red)}
+.hd{display:flex;gap:12px;align-items:center}.hd .m{flex:1;min-width:0}.hd b{font-size:16px}.hd p{margin:2px 0 0;color:var(--mut);font-size:12.5px;font-variant-numeric:tabular-nums}
+.it{display:flex;align-items:center;gap:12px;background:var(--surf);border:1px solid var(--line);border-radius:18px;padding:12px 12px 12px 14px;margin-bottom:10px;transition:.2s}.it.sel{border-color:var(--g);background:var(--gs)}.it.z{opacity:.5}
+.it .m{flex:1;min-width:0}.it h3{margin:0;font-size:15px;font-weight:800}.it .p{color:var(--mut);font-size:12.5px;margin-top:3px;font-variant-numeric:tabular-nums}.it .p b{color:var(--ink)}
+.stpr{display:flex;align-items:center;background:var(--bg);border-radius:14px;padding:3px}.stpr button{width:36px;height:36px;border-radius:11px;background:var(--surf);font-weight:800;font-size:18px}.stpr button:disabled{opacity:.35}.stpr i{min-width:30px;text-align:center;font-style:normal;font-weight:800;font-size:16px;font-variant-numeric:tabular-nums}
+.chips2{display:flex;gap:8px;flex-wrap:wrap}
+.sw{display:flex;align-items:center;gap:12px;background:var(--surf);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:10px;width:100%;text-align:left}.sw .m{flex:1}.sw b{display:block}.sw span.s{color:var(--mut);font-size:12.5px}
+.tg{width:46px;height:28px;border-radius:99px;background:var(--track);position:relative;transition:.2s;flex:none}.tg:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px var(--shade);transition:.2s}.tg.on{background:var(--g)}.tg.on:after{left:21px}
+.foot{padding:10px 16px calc(14px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
+.sm{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}.sm b{color:var(--ink);font-size:20px;font-weight:800}
+.btn{width:100%;height:54px;border-radius:18px;background:var(--g);color:var(--onG);font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px}.btn:active{transform:scale(.98)}.btn.q{background:var(--gs);color:var(--g)}.btn.o{background:var(--surf);border:1px solid var(--line);color:var(--g)}.btn[disabled]{background:var(--track);color:var(--mut);pointer-events:none}
+.hero{background:linear-gradient(160deg,var(--gd),#2A5A3A);color:#fff;border:0;border-radius:22px;padding:18px;margin-bottom:12px}.hero .l{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;opacity:.7}.hero .big{font-size:38px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1;margin:4px 0 2px}.hero .big small{font-size:16px;opacity:.8}.hero .s{opacity:.8;font-size:13px}
+.hero .row{display:flex;margin-top:14px;border-top:1px solid rgba(255,255,255,.18);padding-top:12px}.hero .row div{flex:1}.hero .row small{display:block;font-size:11.5px;opacity:.7;font-weight:700}.hero .row b{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.mt{display:flex;align-items:center;gap:12px;background:var(--surf);border:2px solid var(--line);border-radius:18px;padding:12px 14px;margin-bottom:10px;width:100%;text-align:left}.mt.on{border-color:var(--g);background:var(--gs)}.mt .ic{width:40px;height:40px;border-radius:13px;background:var(--gs);color:var(--g);display:grid;place-items:center;flex:none}.mt.on .ic{background:var(--g);color:var(--onG)}.mt .m{flex:1;min-width:0}.mt b{display:block}.mt span.s{color:var(--mut);font-size:12.5px}.rd{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;flex:none}.mt.on .rd{border-color:var(--g);background:var(--g);color:var(--onG)}.rd svg{width:12px;height:12px;stroke-width:3.4;opacity:0}.mt.on .rd svg{opacity:1}
+.ap{display:flex;gap:12px;align-items:center;background:var(--ambs);border-radius:18px;padding:12px 14px;margin-bottom:12px}.ap .m{flex:1}.ap b{display:block;color:var(--ink)}.ap span.s{color:var(--amber);font-weight:700;font-size:12.5px}
+.mav{border-radius:50%;color:#fff;display:grid;place-items:center;font-weight:800;flex:none;width:40px;height:40px;background:linear-gradient(135deg,#3F6F8F,#6E9BB8);font-size:14px}
+.ln{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums;gap:12px}.ln:first-child{border-top:0}.ln span{color:var(--mut)}.ln b{font-weight:800}.ln.t{border-top:2px solid var(--ink)}.ln.t b{font-size:18px;color:var(--g)}
+.sl{position:relative;height:60px;border-radius:30px;background:var(--gs);overflow:hidden;touch-action:none;user-select:none}.sl .fill{position:absolute;left:0;top:0;bottom:0;background:var(--g);opacity:.22;width:0}.sl span.l{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;color:var(--g);padding-left:40px;pointer-events:none}.sl .h{position:absolute;left:5px;top:5px;width:50px;height:50px;border-radius:50%;background:var(--g);color:var(--onG);display:grid;place-items:center;cursor:grab}
+.ok{display:grid;place-items:center;text-align:center;padding:30px 10px 10px}.ok .c{width:84px;height:84px;border-radius:50%;background:var(--g);color:var(--onG);display:grid;place-items:center;animation:pop .5s cubic-bezier(.2,1.4,.4,1)}.ok .c.p{background:var(--amber)}.ok .c svg{width:40px;height:40px;stroke-width:3}@keyframes pop{from{transform:scale(.3);opacity:0}to{transform:none;opacity:1}}
+.ok h2{margin:16px 0 4px;font-size:24px;font-weight:800}.ok p{margin:0;color:var(--mut);line-height:1.4}.ok .amt{font-size:36px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:8px}
+.empty{text-align:center;color:var(--mut);padding:26px 10px;line-height:1.5}.empty b{display:block;color:var(--ink);font-size:16px}
+.toast{position:absolute;left:16px;right:16px;top:40px;z-index:12;background:var(--ink);color:var(--surf);border-radius:16px;padding:12px 14px;font-weight:700;display:flex;gap:10px;align-items:center;transform:translateY(-90px);opacity:0;transition:.3s}.toast.on{transform:none;opacity:1}
+.rise{animation:rise .3s ease both}@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<div class="demo" id="demo"><button data-s="find" class="on">Find bill</button><button data-s="items">Pick items</button><button data-s="refund">Refund</button><button data-s="old">Old bill (approval)</button><button data-s="hist">History</button></div>
+<div class="cap">Customer sales return. Pick the bill, items and reason, choose how to refund, slide to confirm.</div>
+<div class="ph"><div class="sb"><span>22:38</span><span>64%</span></div><div class="pg" id="pg"></div><div class="toast" id="toast"></div></div>
+<script>
+const $=s=>document.querySelector(s);
+const I=(d,x='')=>`<svg class="i" ${x} viewBox="0 0 24 24">${d}</svg>`;
+const P={back:'<path d="M15 6l-6 6 6 6"/>',search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',scan:'<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M4 12h16"/>',chk:'<path d="M5 12l5 5 9-10"/>',cash:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',upi:'<path d="M5 18L9 6h4l-2 6h6l-4 6z"/>',card:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>',wallet:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h2M3 10h18"/>',swap:'<path d="M7 7h12l-3-3M17 17H5l3 3"/>',share:'<path d="M12 4v11M8 8l4-4 4 4"/><path d="M5 14v5h14v-5"/>',chev:'<path d="M9 6l6 6-6 6"/>',warn:'<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>'};
+const TODAY=27,WINDOW=7,CASH_LIMIT=1000;
+const BILLS=[{no:'#1031',day:27,t:'11:05',cust:'Ravi Teja',ph:'98480 11223',mode:'UPI',items:[{n:'Litchi Honey 500g',p:420,q:1,r:0},{n:'Acacia Honey 1kg',p:680,q:1,r:0},{n:'Beeswax Balm',p:140,q:1,r:0}]},
+{no:'#1027',day:27,t:'10:12',cust:'Walk-in',ph:'',mode:'UPI',items:[{n:'Jamun Honey 250g',p:240,q:2,r:0}]},
+{no:'#1020',day:26,t:'17:40',cust:'Anitha Rao',ph:'99120 45678',mode:'Cash',items:[{n:'Multiflora Honey 1kg',p:590,q:1,r:0},{n:'Neem Honey 250g',p:180,q:2,r:0}]},
+{no:'#1008',day:12,t:'12:20',cust:'Suresh Babu',ph:'90000 77881',mode:'Card',items:[{n:'Acacia Honey 500g',p:365,q:2,r:0}]}];
+const REASONS=[['Damaged',0],['Expired',0],['Quality issue',0],['Changed mind',1],['Wrong item',1]];
+const MODEICON={Cash:'cash',UPI:'upi',Card:'card'};
+const S={tab:'new',page:'find',f:'all',q:'',bill:null,qty:{},reason:'',restock:true,method:'orig',res:null,hist:[{no:'CN-0211',bill:'#1019',t:'14:20',amt:420,st:'ok',via:'Cash'},{no:'CN-0210',bill:'#1012',t:'12:05',amt:180,st:'ok',via:'UPI'},{no:'REQ-0042',bill:'#1004',t:'10:40',amt:1380,st:'pend',via:'Cash'}]};
+const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const age=b=>TODAY-b.day,old=b=>age(b)>WINDOW;
+const dstr=b=>b.day==27?'Today':b.day==26?'Yesterday':new Date(2026,9,b.day).toLocaleDateString('en-GB',{day:'2-digit',month:'short'});
+const left=(it)=>it.q-it.r;
+const amt=()=>S.bill?S.bill.items.reduce((a,it,i)=>a+(S.qty[i]||0)*it.p,0):0,units=()=>Object.values(S.qty).reduce((a,b)=>a+b,0);
+const needAppr=()=>old(S.bill)?'Bill is older than '+WINDOW+' days':(S.method=='cash'||(S.method=='orig'&&S.bill.mode=='Cash'))&&amt()>CASH_LIMIT?'Cash refund above '+inr(CASH_LIMIT):null;
+const mname=m=>m=='orig'?S.bill.mode:m=='cash'?'Cash':m=='credit'?'Store credit':'Exchange';
+function render(){const p=S.page;
+let h;
+if(p=='find')h=S.tab=='new'?find():hist();else if(p=='items')h=items();else if(p=='refund')h=refund();else h=done();
+$('#pg').innerHTML=h;const q=$('#q');if(q&&S.focus){q.focus();q.setSelectionRange(S.q.length,S.q.length)}}
+const topbar=(t,sub,back)=>`<div class="top">${back?`<button class="sq" data-back aria-label="Back">${I(P.back)}</button>`:''}<span class="m"><h1>${t}</h1><p>${sub}</p></span></div>`;
+const steps=n=>`<div class="stp">${['Bill','Items','Refund'].map((l,i)=>`${i?`<span class="l ${i<n?'d':''}"></span>`:''}<span class="s ${i<n-1?'d':i==n-1?'c':''}"><i>${i<n-1?I(P.chk):i+1}</i>${l}</span>`).join('')}</div>`;
+function find(){const L=BILLS.filter(b=>(S.f=='all'||(S.f=='today'&&b.day==27)||(S.f=='yest'&&b.day==26)||(S.f=='old'&&b.day<26))&&(b.no+b.cust+b.ph).toLowerCase().includes(S.q.toLowerCase()));
+return `${topbar('Sales return','Return window '+WINDOW+' days')}<div class="seg"><button data-tab="new" class="on">New return</button><button data-tab="hist">History</button></div>${steps(1)}
+<div class="bd"><div class="sr"><label>${I(P.search)}<input id="q" placeholder="Bill no, phone or name" value="${S.q}"></label><button class="sq" style="width:48px;height:48px" aria-label="Scan bill QR">${I(P.scan)}</button></div>
+<div class="chips">${[['all','All'],['today','Today'],['yest','Yesterday'],['old','Older']].map(([k,l])=>`<button class="chip ${S.f==k?'on':''}" data-f="${k}">${l}</button>`).join('')}</div>
+${L.map((b,i)=>`<button class="card bill rise" style="animation-delay:${i*35}ms" data-bill="${b.no}"><div class="h"><b>Bill ${b.no}</b><em>${inr(b.items.reduce((a,x)=>a+x.p*x.q,0))}</em></div><p>${dstr(b)} · ${b.t} · ${b.cust}${b.ph?' · '+b.ph:''}</p><div class="tags"><span class="tag">${b.items.length} ${b.items.length==1?'item':'items'}</span><span class="tag">${b.mode}</span>${old(b)?'<span class="tag a">Outside return window</span>':''}</div></button>`).join('')||'<div class="empty"><b>No bill found</b>Check the bill number or phone.</div>'}</div>`}
+function items(){const b=S.bill,u=units(),ok=u>0&&S.reason;
+return `${topbar('Select items','Bill '+b.no+' · '+dstr(b),1)}${steps(2)}<div class="bd"><div class="card hd"><span class="m"><b>${b.cust}</b><p>${dstr(b)} ${b.t} · Paid by ${b.mode}</p></span>${old(b)?'<span class="tag a">'+age(b)+' days old</span>':'<span class="tag g">In window</span>'}</div>
+<div class="lab">Items sold <button data-all>Select all</button></div>
+${b.items.map((it,i)=>{const q=S.qty[i]||0,l=left(it);return `<div class="it ${q?'sel':''} ${l?'':'z'}"><span class="m"><h3>${it.n}</h3><div class="p">${inr(it.p)} each · Sold <b>${it.q}</b>${it.r?' · Returned '+it.r:''}</div></span><div class="stpr"><button data-m="-1" data-i="${i}" ${q?'':'disabled'} aria-label="Less">−</button><i>${q}</i><button data-m="1" data-i="${i}" ${q<l?'':'disabled'} aria-label="More">+</button></div></div>`}).join('')}
+<div class="lab">Reason</div><div class="chips2">${REASONS.map(([r])=>`<button class="chip ${S.reason==r?'on':''}" data-r="${r}">${r}</button>`).join('')}</div>
+<button class="sw" data-rs><span class="m"><b>Add back to stock</b><span class="s">${S.restock?'Items return to sellable stock':'Items go to damaged / write-off'}</span></span><span class="tg ${S.restock?'on':''}"></span></button></div>
+<div class="foot"><div class="sm"><span>${u} ${u==1?'unit':'units'} selected</span><b>${inr(amt())}</b></div><button class="btn" data-next ${ok?'':'disabled'}>${u?(S.reason?'Continue to refund':'Choose a reason'):'Select items to return'}</button></div>`}
+function refund(){const b=S.bill,a=amt(),ap=needAppr(),M=[['orig','Original payment',b.mode,MODEICON[b.mode]],['cash','Cash','Paid from drawer','cash'],['credit','Store credit','Customer can use on next bill','wallet'],['exch','Exchange','Continue to new bill','swap']];
+return `${topbar('Refund','Bill '+b.no,1)}${steps(3)}<div class="bd"><div class="hero"><div class="l">Refund amount</div><div class="big">${inr(a)}</div><div class="s">${units()} ${units()==1?'unit':'units'} · ${S.reason}${S.restock?' · back to stock':' · write-off'}</div></div>
+<div class="card" style="padding:6px 16px">${b.items.map((it,i)=>S.qty[i]?`<div class="ln"><span>${it.n} × ${S.qty[i]}</span><b>${inr(it.p*S.qty[i])}</b></div>`:'').join('')}<div class="ln t"><span style="color:var(--ink);font-weight:700">Total refund</span><b>${inr(a)}</b></div></div>
+${ap?`<div class="ap"><span class="mav">RK</span><span class="m"><b>Manager approval needed</b><span class="s">${ap}</span></span></div>`:''}<div class="lab" style="margin-top:4px">Refund to</div>${M.map(([k,l,s,ic])=>`<button class="mt ${S.method==k?'on':''}" data-mt="${k}"><span class="ic">${I(P[ic])}</span><span class="m"><b>${l}</b><span class="s">${s}</span></span><span class="rd">${I(P.chk)}</span></button>`).join('')}</div>
+<div class="foot">${ap?`<button class="btn" data-send>${I(P.share)}Send ${inr(a)} for approval</button>`:`<div class="sl" id="sl" role="slider" tabindex="0" aria-label="Slide to refund"><div class="fill"></div><span class="l">Slide to refund ${inr(a)}</span><div class="h" id="h">${I(P.chev)}</div></div>`}</div>`}
+function done(){const r=S.res,pend=r.pend;
+return `<div class="bd"><div class="ok"><div class="c ${pend?'p':''}">${I(pend?P.share:P.chk)}</div><h2>${pend?'Sent for approval':'Refund done'}</h2><p>${pend?'Ramesh Kumar will review '+r.no+'. Stock and cash change after approval.':'Credit note '+r.no+' created'}</p><div class="amt">${inr(r.amt)}</div><p>${pend?'Requested via '+r.via:'Refunded via '+r.via}</p></div>
+<div class="card" style="margin-top:14px;padding:6px 16px"><div class="ln"><span>Bill</span><b>${r.bill}</b></div><div class="ln"><span>Items</span><b>${r.u} ${r.u==1?'unit':'units'}</b></div><div class="ln"><span>Reason</span><b>${r.reason}</b></div><div class="ln"><span>Stock</span><b>${r.restock?'Added back':'Write-off'}</b></div></div></div>
+<div class="foot"><button class="btn q" style="margin-bottom:10px" data-toast="Receipt shared">${I(P.share)}Share receipt</button><button class="btn" data-fin>Done</button></div>`}
+function hist(){const tot=S.hist.filter(h=>h.st=='ok').reduce((a,h)=>a+h.amt,0),pend=S.hist.filter(h=>h.st=='pend').length;
+return `${topbar('Sales return',"Today's returns")}<div class="seg"><button data-tab="new">New return</button><button data-tab="hist" class="on">History</button></div>
+<div class="bd"><div class="hero"><div class="l">Refunded today</div><div class="big">${inr(tot)}</div><div class="s">${S.hist.length} returns</div><div class="row"><div><small>Completed</small><b>${S.hist.filter(h=>h.st=='ok').length}</b></div><div><small>Pending approval</small><b>${pend}</b></div></div></div>
+${S.hist.map((h,i)=>`<div class="card bill rise" style="animation-delay:${i*35}ms"><div class="h"><b>${h.no}</b><em>${inr(h.amt)}</em></div><p>Bill ${h.bill} · ${h.t} · ${h.via}</p><div class="tags">${h.st=='ok'?'<span class="tag g">Refunded</span>':h.st=='pend'?'<span class="tag a">Pending approval</span>':'<span class="tag r">Rejected</span>'}</div></div>`).join('')}</div>`}
+let tt;const toast=m=>{const e=$('#toast');e.innerHTML=I(P.chk)+m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2300)};
+function bindSlide(){const sl=$('#sl');if(!sl)return;const h=$('#h'),f=sl.querySelector('.fill');let x0=null,max=0;
+h.onpointerdown=e=>{x0=e.clientX;max=sl.clientWidth-60;h.setPointerCapture(e.pointerId);h.style.transition='none'};
+h.onpointermove=e=>{if(x0==null)return;const d=Math.max(0,Math.min(max,e.clientX-x0));h.style.transform=`translateX(${d}px)`;f.style.width=d+55+'px'};
+h.onpointerup=e=>{if(x0==null)return;const d=Math.max(0,Math.min(max,e.clientX-x0));x0=null;h.style.transition='transform .25s';if(d>max*.85){h.style.transform=`translateX(${max}px)`;finish(false)}else{h.style.transform='';f.style.width='0'}};
+sl.onkeydown=e=>{if(e.key=='Enter')finish(false)}}
+function finish(pend){const b=S.bill,a=amt(),n=pend?'REQ-0043':'CN-0212';S.res={no:n,bill:b.no,amt:a,u:units(),reason:S.reason,restock:S.restock,via:mname(S.method),pend};S.hist.unshift({no:n,bill:b.no,t:'22:41',amt:a,st:pend?'pend':'ok',via:mname(S.method)});S.page='done';render()}
+const obs=new MutationObserver(()=>bindSlide());obs.observe($('#pg'),{childList:true});
+function reset(){S.page='find';S.tab='new';S.bill=null;S.qty={};S.reason='';S.restock=true;S.method='orig';S.q='';S.f='all';S.focus=0}
+document.addEventListener('click',ev=>{const t=ev.target,g=a=>t.closest(`[${a}]`);let x;
+if(x=g('data-s')){const k=x.dataset.s;reset();document.querySelectorAll('#demo button').forEach(b=>b.classList.toggle('on',b===x));if(k=='items'||k=='refund'||k=='old'){S.bill=BILLS[k=='old'?3:0];S.page='items';S.qty=k=='old'?{0:2}:{0:1,1:1};S.reason=k=='old'?'Quality issue':'Changed mind';S.restock=k=='old'?false:true;if(k!='items')S.page='refund'}if(k=='hist'){S.tab='hist'}return render()}
+if(x=g('data-tab')){S.tab=x.dataset.tab;S.page='find';return render()}
+if(x=g('data-f')){S.f=x.dataset.f;S.focus=0;return render()}
+if(x=g('data-bill')){S.bill=BILLS.find(b=>b.no==x.dataset.bill);S.qty={};S.reason='';S.page='items';S.focus=0;return render()}
+if(g('data-back')){S.page=S.page=='refund'?'items':'find';return render()}
+if(x=g('data-m')){const i=+x.dataset.i,l=left(S.bill.items[i]);S.qty[i]=Math.max(0,Math.min(l,(S.qty[i]||0)+ +x.dataset.m));const y=$('.bd').scrollTop;render();$('.bd').scrollTop=y;return}
+if(g('data-all')){S.bill.items.forEach((it,i)=>S.qty[i]=left(it));return render()}
+if(x=g('data-r')){S.reason=x.dataset.r;S.restock=!!REASONS.find(r=>r[0]==S.reason)[1];const y=$('.bd').scrollTop;render();$('.bd').scrollTop=y;return}
+if(g('data-rs')){S.restock=!S.restock;const y=$('.bd').scrollTop;render();$('.bd').scrollTop=y;return}
+if(g('data-next')){S.page='refund';return render()}
+if(x=g('data-mt')){S.method=x.dataset.mt;const y=$('.bd').scrollTop;render();$('.bd').scrollTop=y;return}
+if(g('data-send'))return finish(true);
+if(g('data-fin')){reset();S.tab='hist';return render()}
+if(x=g('data-toast'))return toast(x.dataset.toast)});
+document.addEventListener('input',e=>{if(e.target.id=='q'){S.q=e.target.value;S.focus=1;render()}});
+render();bindSlide();
+</script>

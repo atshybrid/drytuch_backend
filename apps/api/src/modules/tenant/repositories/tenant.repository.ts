@@ -219,4 +219,53 @@ export class TenantRepository {
       data: { ...data, updatedBy },
     });
   }
+
+  // Legal entities (state GST companies)
+  findLegalEntities(tenantId: string) {
+    return this.prisma.legalEntity.findMany({
+      where: { tenantId, status: EntityStatus.ACTIVE },
+      orderBy: [{ isPrimary: 'desc' }, { legalName: 'asc' }],
+    });
+  }
+
+  findLegalEntityById(id: string, tenantId: string) {
+    return this.prisma.legalEntity.findFirst({
+      where: { id, tenantId, status: EntityStatus.ACTIVE },
+    });
+  }
+
+  createLegalEntity(data: {
+    tenantId: string;
+    legalName: string;
+    gstin?: string | null;
+    pan?: string | null;
+    stateCode?: string | null;
+    address?: string | null;
+    city?: string | null;
+    district?: string | null;
+    state?: string | null;
+    pincode?: string | null;
+    isGstRegistered?: boolean;
+    isPrimary?: boolean;
+  }) {
+    return this.prisma.legalEntity.create({ data });
+  }
+
+  updateLegalEntity(id: string, data: object) {
+    return this.prisma.legalEntity.update({
+      where: { id },
+      data,
+    });
+  }
+
+  clearPrimaryLegalEntity(tenantId: string, exceptId?: string) {
+    return this.prisma.legalEntity.updateMany({
+      where: {
+        tenantId,
+        isPrimary: true,
+        ...(exceptId ? { NOT: { id: exceptId } } : {}),
+      },
+      data: { isPrimary: false },
+    });
+  }
 }

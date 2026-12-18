@@ -48,6 +48,12 @@ function embedUrl(url: string | null | undefined): string | null {
   return resolved;
 }
 
+/** Resolve upload path to data URL or absolute URL for offline PDF/HTML print. */
+export function embedPrintAssetUrl(url: string | null | undefined): string | undefined {
+  const out = embedUrl(url);
+  return out ?? undefined;
+}
+
 /** Embed logo/stamp/signature as data URLs so print preview works in about:blank windows. */
 export function embedBrandingMedia(branding: MfgPrintBranding): MfgPrintBranding {
   return {

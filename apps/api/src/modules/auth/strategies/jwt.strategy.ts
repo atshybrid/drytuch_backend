@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtPayload, AuthenticatedUser } from '@gumasta/types';
 import { AuthRepository } from '../repositories/auth.repository';
 import { mapToAuthenticatedUser } from '../mappers/auth-user.mapper';
+import { assertAccountActive } from '../account-status.util';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -24,6 +25,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    assertAccountActive(user);
 
     const permissions = this.authRepository.extractPermissions(user.userRoles);
     const roles = this.authRepository.extractRoles(user.userRoles);

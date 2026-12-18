@@ -8,6 +8,28 @@ export interface LoginPayload {
   password: string;
 }
 
+export interface MobileLoginPayload {
+  mobile: string;
+  mpin: string;
+  industryCode?: string;
+  tenantId?: string;
+}
+
+export interface MobileAccountHint {
+  industryCode: string;
+  industryName: string;
+  tenantId: string | null;
+  businessName: string | null;
+}
+
+export interface CheckMobileResult {
+  registered: boolean;
+  hasMpin?: boolean;
+  maskedMobile?: string | null;
+  accounts?: MobileAccountHint[];
+  requiresIndustryPick?: boolean;
+}
+
 export interface LoginResult {
   user: AuthenticatedUser & { mobile?: string; status: string };
   tokens: TokenPair;
@@ -61,8 +83,89 @@ export class PlatformApi {
     });
   }
 
+  loginMobile(payload: MobileLoginPayload) {
+    return this.client.request<{ message: string; data: LoginResult }>('/auth/login/mobile', {
+      method: 'POST',
+      body: payload,
+      auth: false,
+    });
+  }
+
+  checkMobile(mobile: string, scope?: { industryCode?: string; tenantId?: string }) {
+    return this.client.request<{
+      message: string;
+      data: CheckMobileResult;
+    }>('/auth/mobile/check', {
+      method: 'POST',
+      body: { mobile, ...scope },
+      auth: false,
+    });
+  }
+
+  requestMobileOtp(mobile: string) {
+    return this.client.request<{
+      message: string;
+      data: {
+        maskedMobile?: string;
+        expiresInSeconds?: number;
+        isRegistered?: boolean;
+        whatsapp?: { ok: boolean; messageId?: string | null };
+      };
+    }>('/auth/mobile/otp/request', { method: 'POST', body: { mobile }, auth: false });
+  }
+
+  verifyMobileOtp(mobile: string, otp: string) {
+    return this.client.request<{
+      message: string;
+      data: {
+        verified?: boolean;
+        hasMpin?: boolean;
+        mpinMustChange?: boolean;
+        setupToken?: string;
+        maskedMobile?: string;
+      };
+    }>('/auth/mobile/otp/verify', { method: 'POST', body: { mobile, otp }, auth: false });
+  }
+
+  setupMpinWithOtp(mobile: string, otp: string, mpin: string) {
+    return this.client.request<{ message: string }>('/auth/mobile/mpin/setup', {
+      method: 'POST',
+      body: { mobile, otp, mpin },
+      auth: false,
+    });
+  }
+
+  resetMpinWithOtp(mobile: string, otp: string, mpin: string) {
+    return this.client.request<{ message: string }>('/auth/mobile/mpin/reset', {
+      method: 'POST',
+      body: { mobile, otp, mpin },
+      auth: false,
+    });
+  }
+
+  setMpin(mpin: string, currentMpin?: string) {
+    return this.client.request<{ message: string }>('/auth/mpin', {
+      method: 'POST',
+      body: currentMpin ? { mpin, currentMpin } : { mpin },
+    });
+  }
+
+  verifyMpin(mpin: string) {
+    return this.client.request<{ message: string }>('/auth/mpin/verify', {
+      method: 'POST',
+      body: { mpin },
+    });
+  }
+
   profile() {
     return this.client.request<{ message: string; data: AuthenticatedUser }>('/auth/profile');
+  }
+
+  updateMobilePreferences(preferredLanguage: 'te' | 'hi' | 'en') {
+    return this.client.request<{ message: string; data: AuthenticatedUser }>('/auth/mobile/preferences', {
+      method: 'PATCH',
+      body: { preferredLanguage },
+    });
   }
 
   logout(refreshToken: string) {

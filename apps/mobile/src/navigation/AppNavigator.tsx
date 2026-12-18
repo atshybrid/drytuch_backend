@@ -1,38 +1,33 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../lib/auth-context';
-import { LoginScreen } from '../screens/LoginScreen';
+import { SessionSync } from '../components/SessionSync';
 import { SplashScreen } from '../screens/SplashScreen';
-import { TenantListScreen } from '../screens/TenantListScreen';
+import { AuthNavigator } from '../auth/AuthNavigator';
+import { MainNavigator } from './MainNavigator';
 import { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+const navTheme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: '#F8FAFC' },
+};
+
 export function AppNavigator() {
-  const { isLoading, isAuthenticated } = useAuth();
+  const { isLoading, pendingBiometricUnlock, isAuthenticated } = useAuth();
 
   return (
-    <NavigationContainer>
-      <Stack.Navigator screenOptions={{ headerShown: true }}>
-        {isLoading ? (
-          <Stack.Screen
-            name="Splash"
-            component={SplashScreen}
-            options={{ headerShown: false }}
-          />
+    <NavigationContainer theme={navTheme}>
+      {isAuthenticated ? <SessionSync /> : null}
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        {isLoading || pendingBiometricUnlock ? (
+          <Stack.Screen name="Splash" component={SplashScreen} />
         ) : !isAuthenticated ? (
-          <Stack.Screen
-            name="Login"
-            component={LoginScreen}
-            options={{ headerShown: false }}
-          />
+          <Stack.Screen name="Login" component={AuthNavigator} />
         ) : (
-          <Stack.Screen
-            name="TenantList"
-            component={TenantListScreen}
-            options={{ title: 'Tenants' }}
-          />
+          <Stack.Screen name="Main" component={MainNavigator} />
         )}
       </Stack.Navigator>
     </NavigationContainer>

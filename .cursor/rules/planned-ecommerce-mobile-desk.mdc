@@ -1,0 +1,32 @@
+---
+description: Deferred work — ECOMMERCE store mobile desk + COD dashboard clarity (not current priority)
+alwaysApply: false
+---
+
+# Planned — Ecommerce mobile (after manufacturing manager/biller fixes)
+
+**Priority:** Manufacturing branch **manager + biller** roles on mobile/API first. This doc is the saved roadmap for ecommerce.
+
+## COD / admin dashboard clarity (web)
+
+- Split KPIs: **COD open** (`COD` + `PENDING`), **COD cleared** (`COD` + `PAID`), **Online unpaid** (`ONLINE` + `PENDING`).
+- Fix Nish Crafts dashboard: “Pending COD” card must not count online abandoned checkouts.
+- Add **Mark COD collected** → `paymentStatus: PAID` for COD only (API + web + later mobile).
+
+## Mobile store desk (Gumasta app)
+
+- **Integrated:** `apps/mobile/src/features/store-admin/` — full UI from gumasta-store-app (blocks, role tabs, orders/products/store modules).
+- **Entry:** `StoreDeskRoot` when `appMode === 'store'` after ECOMMERCE login (`auth-context` + `x-store-slug`).
+- **API:** `@gumasta/mobile-api` `StoreAdminApi` → `/api/admin/*`; live data by default. Demo catalog: `EXPO_PUBLIC_STORE_SAMPLE=true` in dev.
+- **Roles:** Owner (`TENANT_ADMIN`), Order manager (`STORE_OPERATIONS` / `store.orders.manage`), Packer (`FULFILLMENT` / `store.fulfill.pack`), CA (`ACCOUNTANT`). Run `manual_store_mobile_roles.sql` on DB.
+- **Guard:** `StoreAdminScopeGuard` enforces route access per role.
+
+## API already exists
+
+`/api/admin/*` + `x-store-slug` — dashboard, orders, patch status, Delhivery, push subscribe.
+
+## Reference files
+
+- `apps/mobile/src/navigation/StoreTabs.tsx`, `packages/mobile-api/src/services/store.ts`
+- `apps/web/src/lib/admin-order-queue.ts`, `nish-crafts-admin-dashboard.tsx`
+- `apps/api/.../storefront.utils.ts` → `derivePaymentDisplay`

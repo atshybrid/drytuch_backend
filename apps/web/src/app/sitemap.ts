@@ -1,0 +1,49 @@
+import type { MetadataRoute } from 'next';
+import {
+  fetchAllProductSlugs,
+  fetchStoreConfig,
+  fetchWorkspacePublicConfig,
+  isWorkspaceRentHost,
+  resolveSiteUrl,
+  resolveWorkspaceSiteUrl,
+} from '@/lib/api/server';
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  if (await isWorkspaceRentHost()) {
+    const ws = await fetchWorkspacePublicConfig();
+    const siteUrl = await resolveWorkspaceSiteUrl(ws);
+    const slug = ws?.slug?.trim() || 'daxinspace';
+    const rentPath = `/rent/${slug}`;
+    return [
+      { url: `${siteUrl}${rentPath}`, changeFrequency: 'daily', priority: 1 },
+      { url: siteUrl, changeFrequency: 'daily', priority: 0.9 },
+    ];
+  }
+
+  let siteUrl: string;
+  try {
+    const store = await fetchStoreConfig();
+    siteUrl = await resolveSiteUrl(store);
+  } catch {
+    siteUrl = await resolveSiteUrl(null);
+  }
+
+  const staticRoutes: MetadataRoute.Sitemap = [
+    { url: siteUrl, changeFrequency: 'daily', priority: 1 },
+    { url: `${siteUrl}/products`, changeFrequency: 'daily', priority: 0.9 },
+    { url: `${siteUrl}/returns`, changeFrequency: 'monthly', priority: 0.5 },
+    { url: `${siteUrl}/track`, changeFrequency: 'monthly', priority: 0.4 },
+  ];
+
+  try {
+    const products = await fetchAllProductSlugs();
+    const productRoutes = products.map((p) => ({
+      url: `${siteUrl}/products/${p.slug}`,
+      changeFrequency: 'weekly' as const,
+      priority: 0.8,
+    }));
+    return [...staticRoutes, ...productRoutes];
+  } catch {
+    return staticRoutes;
+  }
+}

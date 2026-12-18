@@ -1,0 +1,36 @@
+---
+description: Vedic Hivery Biller Home — palette (green + earth brown), reusable components, integration rules
+alwaysApply: true
+---
+# Biller Home rules
+Visual source of truth: `reference/biller/hivery-biller.html` (open in browser, interact) + `reference/biller/*.png`.
+Implementation already written in `biller/` (React Native). Your job = integrate, not redesign.
+
+## PALETTE: GREEN + EARTH BROWN ONLY (all in `ui.tsx` → `T`)
+| Role | Token | Hex |
+|---|---|---|
+| Screen background (sand) | T.bg | #F4F1E8 |
+| Cards | T.surface | #FFFFFF |
+| Text | T.ink / T.muted | #0E1D15 / #66786C |
+| Borders | T.line | #E6DFCF |
+| Dark hero + dock (forest) | T.dock | #13251B |
+| Success / cash / progress (green) | T.leaf / T.leafSoft | #2F6B47 / #E4F0E7 |
+| PRIMARY ACCENT (earth brown/clay): FAB, active tab, primary buttons, slide knob | T.honey (= T.clay) | #B9793A |
+| Text on clay | T.honeyInk | #FFF6E8 |
+| Brown text on light | T.honeyText | #8A5A26 |
+| Soft sand-brown tint | T.warnSoft | #F3E6D2 |
+| UPI / Card chips ONLY (data colors) | T.violet / T.blue | #7A3A99 / #2F6FB5 |
+Never hardcode hex in screens. Never reintroduce yellow/honey #F0A92E. Dark mode: keep dock/hero as is; surfaces #13201A, bg #0D130E.
+
+## Reusable components (src/features/biller/components) — reuse everywhere, don't re-implement
+SlideToAct (slide to confirm) · BottomSheet (generic sheet) · DenominationSheet · CounterHero · StatTile+Sparkline · PaymentMix (cash/upi/card bar) · WeekBars (tap/drag) · DayTimeline · BillRow (expandable) · ShortcutRail · FaceScanOverlay · HiveDock (dock + FAB speed-dial). Shared primitives in `ui.tsx`: CountUp, Press, Seg, Card, inr.
+If the app already has an equivalent (e.g. its own BottomSheet), map to it; otherwise use these. Other screens (POS in `pos/`) must import the same `ui.tsx` and components, no copies.
+
+## Integration (the ONLY place to touch app data)
+`BillerHome` is purely presentational: it takes `BillerHomeProps` (biller/types.ts). Create ONE adapter hook (see `useBillerAdapter.example.ts`) that maps the app's existing auth/shift/attendance/bills API → props. Do not call APIs inside components. Keep existing route names/params.
+- onOpenCounter(cash) → existing "start day / opening cash" API
+- onCloseCounter → existing close-day API
+- onFaceCheck('in'|'out') → existing face attendance flow; resolve true/false
+- bills → last 7 days from existing bills API (pay split: cash/upi/card)
+- onNewBill → existing Sales/POS route (`PosFlow`)
+Motion: Reanimated 3 UI-thread only; haptics via expo-haptics. No new deps beyond those in package list (reanimated, gesture-handler, svg, lucide-react-native, expo-haptics, expo-linear-gradient).

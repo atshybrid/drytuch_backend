@@ -22,7 +22,7 @@ const CATEGORIES = [
     name: 'Dry Fruits',
     description: 'Premium nuts and dried fruits',
     sortOrder: 2,
-    image: 'https://images.unsplash.com/photo-1599599810769-5c2b5a2a5b0a?w=400',
+    image: 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?w=400',
   },
   {
     slug: 'dry-meat',
@@ -45,7 +45,7 @@ const PRODUCTS = [
     unit: 'g',
     stock: 100,
     featured: true,
-    image: 'https://images.unsplash.com/photo-1508747703725-7196b13e40ef?w=400',
+    image: 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=400',
   },
   {
     slug: 'kashmiri-walnuts',
@@ -58,7 +58,7 @@ const PRODUCTS = [
     unit: 'g',
     stock: 80,
     featured: true,
-    image: 'https://images.unsplash.com/photo-1574484996798-9e85212f4357?w=400',
+    image: 'https://images.unsplash.com/photo-1606923829579-0cb981a83e2e?w=400',
   },
   {
     slug: 'black-raisins',
@@ -83,7 +83,7 @@ const PRODUCTS = [
     unit: 'g',
     stock: 60,
     featured: true,
-    image: 'https://images.unsplash.com/photo-1553279768-865429fa5128?w=400',
+    image: 'https://images.unsplash.com/photo-1568702846914-96b305d2aaeb?w=400',
   },
   {
     slug: 'sun-dried-tomatoes',
@@ -144,7 +144,7 @@ const PRODUCTS = [
     unit: 'g',
     stock: 25,
     featured: false,
-    image: 'https://images.unsplash.com/photo-1604503468506-a8da06d7839d?w=400',
+    image: 'https://images.unsplash.com/photo-1601004890684-d8cbf643f5f2?w=400',
   },
 ];
 
@@ -155,6 +155,53 @@ async function main() {
   if (!tenant) {
     throw new Error(`Tenant ${TENANT_MOBILE} not found — run pnpm db:seed-drytuch first`);
   }
+
+  await prisma.storeSettings.upsert({
+    where: { tenantId: tenant.id },
+    update: {
+      storeName: 'DryTuch',
+      storeSlug: 'drytuch',
+      customDomain: 'shop.drytuch.com',
+      supportEmail: tenant.email,
+      supportPhone: tenant.mobile,
+      freeShippingMin: 499,
+      shippingFee: 49,
+      isLive: true,
+      primaryColor: '#1B4332',
+      metaTitle: 'DryTuch — Premium Dried Foods',
+      metaDescription: 'Shop dry fruits, vegetables and traditional dried foods.',
+    },
+    create: {
+      tenantId: tenant.id,
+      storeName: 'DryTuch',
+      storeSlug: 'drytuch',
+      customDomain: 'shop.drytuch.com',
+      supportEmail: tenant.email,
+      supportPhone: tenant.mobile,
+      freeShippingMin: 499,
+      shippingFee: 49,
+      currency: 'INR',
+      isLive: true,
+      primaryColor: '#1B4332',
+      metaTitle: 'DryTuch — Premium Dried Foods',
+      metaDescription: 'Shop dry fruits, vegetables and traditional dried foods.',
+    },
+  });
+
+  await prisma.storeCoupon.upsert({
+    where: { tenantId_code: { tenantId: tenant.id, code: 'WELCOME10' } },
+    update: { active: true, value: 10, type: 'PERCENT', maxDiscount: 150 },
+    create: {
+      tenantId: tenant.id,
+      code: 'WELCOME10',
+      type: 'PERCENT',
+      value: 10,
+      minOrderAmount: 299,
+      maxDiscount: 150,
+      usageLimit: 1000,
+      active: true,
+    },
+  });
 
   const categoryBySlug = new Map<string, string>();
 
@@ -216,9 +263,46 @@ async function main() {
     });
   }
 
+  // Home hero banner (dynamic — override image/title from admin)
+  const existingHero = await prisma.storeBanner.findFirst({
+    where: { tenantId: tenant.id, placement: 'HOME_HERO' },
+  });
+  if (existingHero) {
+    await prisma.storeBanner.update({
+      where: { id: existingHero.id },
+      data: {
+        title: 'Pure from our farms, natural for your family.',
+        subtitle:
+          'Carefully handpicked, sun-dried and packed with purity. Dry Vegetables, Dry Fruits & Dehydrated Meat.',
+        image: '/hero/farm-sun-dry.png',
+        linkUrl: '/products',
+        active: true,
+        sortOrder: 0,
+      },
+    });
+  } else {
+    await prisma.storeBanner.create({
+      data: {
+        tenantId: tenant.id,
+        title: 'Pure from our farms, natural for your family.',
+        subtitle:
+          'Carefully handpicked, sun-dried and packed with purity. Dry Vegetables, Dry Fruits & Dehydrated Meat.',
+        image: '/hero/farm-sun-dry.png',
+        linkUrl: '/products',
+        placement: 'HOME_HERO',
+        sortOrder: 0,
+        active: true,
+      },
+    });
+  }
+
   console.log(`✅ DryTuch store catalog: ${CATEGORIES.length} categories, ${PRODUCTS.length} products`);
+  console.log(`   Settings: storeSlug=drytuch, domain=shop.drytuch.com`);
+  console.log(`   Hero: HOME_HERO banner → /hero/farm-sun-dry.png`);
+  console.log(`   Coupon: WELCOME10 (10% off)`);
+  console.log(`   Test: GET http://localhost:3000/api/store/config`);
   console.log(`   Test: GET http://localhost:3000/api/products`);
-  console.log(`   Test: GET http://localhost:3000/api/categories`);
+  console.log(`   Admin: GET http://localhost:3000/api/admin/dashboard`);
 }
 
 main()

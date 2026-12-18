@@ -1,0 +1,37 @@
+---
+description: Production deploy and ops (Coolify VPS)
+globs: infrastructure/**,scripts/*deploy*,scripts/mfg-prod*,docker-compose.prod.yml
+alwaysApply: false
+---
+
+# Deploy & SRE (Gumasta)
+
+## Standard deploy
+
+```bash
+./infrastructure/coolify/deploy-remote.sh
+```
+
+- Syncs local tree to VPS (excludes `apps/mobile`, root `.env`).
+- Rebuilds API + web Docker images on server.
+- **Does not** wipe tenant data; pre-deploy practices are in deploy body script.
+
+## Never without explicit user + backup
+
+- `make mfg-staging`, `mfg-dev-ready`, `mfg-staging-reset`
+- `infrastructure/local/mfg-staging-reset.sql`, local wipe SQL
+- `scripts/mfg-prod-staging-remote.sh` / production seed wipes
+- `make reset` (Docker volumes)
+
+## Smoke after deploy
+
+```bash
+curl -sf https://api.gumasta.amoghnya.in/api/v1/health/live
+curl -sf https://cofoods.amoghnya.in/api/v1/health/live
+```
+
+Manufacturing ERP UI: `cofoods.amoghnya.in` (same-origin `/api` proxy).
+
+## Web build note
+
+`@gumasta/common` exports must resolve in Next build; manufacturing honey loader logic should not break prerender (see web `use-mfg-honey-loader.ts` pattern).

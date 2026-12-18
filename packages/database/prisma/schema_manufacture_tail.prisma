@@ -1,0 +1,2001 @@
+  tenantId     String    @map("tenant_id") @db.Uuid
+  name         String    @db.VarChar(150)
+  unit         String    @db.VarChar(20)
+  reorderLevel Decimal   @default(0) @map("reorder_level") @db.Decimal(12, 3)
+  currentStock Decimal   @default(0) @map("current_stock") @db.Decimal(12, 3)
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  movements CafeStockMovement[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, isActive])
+  @@map("cafe_raw_materials")
+  @@schema("cafe")
+}
+
+model CafeStockMovement {
+  id           String                @id @default(uuid()) @db.Uuid
+  tenantId     String                @map("tenant_id") @db.Uuid
+  materialId   String                @map("material_id") @db.Uuid
+  movementType CafeStockMovementType @map("movement_type")
+  quantity     Decimal               @db.Decimal(12, 3)
+  unitCost     Decimal?              @map("unit_cost") @db.Decimal(12, 2)
+  notes        String?               @db.Text
+  movementDate DateTime              @map("movement_date") @db.Date
+  createdAt    DateTime              @default(now()) @map("created_at")
+
+  material CafeRawMaterial @relation(fields: [materialId], references: [id])
+
+  @@index([tenantId, movementDate])
+  @@index([materialId])
+  @@map("cafe_stock_movements")
+  @@schema("cafe")
+}
+
+model CafeTvSlide {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  title     String   @db.VarChar(150)
+  imageUrl  String?  @map("image_url") @db.VarChar(500)
+  videoUrl  String?  @map("video_url") @db.VarChar(500)
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([tenantId, isActive])
+  @@map("cafe_tv_slides")
+  @@schema("cafe")
+}
+
+model CafeTokenCounter {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  counterDate DateTime @map("counter_date") @db.Date
+  lastNumber  Int      @default(0) @map("last_number")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, counterDate])
+  @@map("cafe_token_counters")
+  @@schema("cafe")
+}
+
+// ============================================================================
+// MANUFACTURE SCHEMA — BOM, work orders, production (isolated vertical)
+// ============================================================================
+
+enum ManufactureProductKind {
+  RAW_MATERIAL
+  FINISHED_GOOD
+  TRADING
+
+  @@schema("manufacture")
+}
+
+enum ManufactureRawMaterialClass {
+  HONEY
+  PACKAGING
+  OTHER
+
+  @@schema("manufacture")
+}
+
+enum ManufactureWorkOrderStatus {
+  DRAFT
+  RELEASED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+
+  @@schema("manufacture")
+}
+
+enum ManufactureWasteType {
+  PROCESS_LOSS
+  SCRAP
+  REWORK
+  SPOILAGE
+  EXPIRED
+
+  @@schema("manufacture")
+}
+
+enum ManufacturePoStatus {
+  DRAFT
+  PENDING_L1
+  PENDING_L2
+  APPROVED
+  PARTIAL
+  RECEIVED
+  CLOSED
+  CANCELLED
+
+  @@schema("manufacture")
+}
+
+enum ManufacturePoCategory {
+  HONEY_PROCUREMENT
+  PACKAGING
+
+  @@schema("manufacture")
+}
+
+enum ManufactureLedgerEntryType {
+  PO_PAYABLE
+  GRN_PAYABLE
+  ADVANCE_PAID
+  PAYMENT
+  SALE_RECEIVABLE
+  RECEIPT
+  ADJUSTMENT
+
+  @@schema("manufacture")
+}
+
+enum ManufactureSourceLevel {
+  FARMER
+  VENDOR
+  COOP
+  OTHER
+
+  @@schema("manufacture")
+}
+
+enum ManufactureGrnStatus {
+  DRAFT
+  POSTED
+  QC_PENDING
+  ACCEPTED
+  REJECTED
+  HOLD
+
+  @@schema("manufacture")
+}
+
+enum ManufactureLotStatus {
+  QUARANTINE
+  AVAILABLE
+  HOLD
+  REJECTED
+  RECALLED
+  EXPIRED
+
+  @@schema("manufacture")
+}
+
+enum ManufactureBatchStatus {
+  CREATED
+  QC_PENDING
+  RELEASED
+  HOLD
+  REJECTED
+  RECALLED
+
+  @@schema("manufacture")
+}
+
+enum ManufactureSourceType {
+  OWN_FARM
+  EXTERNAL_SUPPLIER
+  CONTRACT_PRODUCER
+  OTHER
+
+  @@schema("manufacture")
+}
+
+enum ManufactureQcDecision {
+  PASS
+  FAIL
+  HOLD
+  CONDITIONAL
+
+  @@schema("manufacture")
+}
+
+enum ManufactureGenealogySourceKind {
+  RAW_LOT
+  PRODUCTION_BATCH
+
+  @@schema("manufacture")
+}
+
+model ManufactureSettings {
+  tenantId          String   @id @map("tenant_id") @db.Uuid
+  businessName      String   @default("Manufacturing") @map("business_name") @db.VarChar(255)
+  legalName         String?  @map("legal_name") @db.VarChar(255)
+  tagline           String?  @db.VarChar(255)
+  slug              String   @db.VarChar(100)
+  primaryColor      String?  @map("primary_color") @db.VarChar(20)
+  phone             String?  @db.VarChar(20)
+  email             String?  @db.VarChar(255)
+  gstin             String?  @db.VarChar(20)
+  pan               String?  @db.VarChar(15)
+  address           String?  @db.Text
+  city              String?  @db.VarChar(100)
+  state             String?  @db.VarChar(100)
+  pincode           String?  @db.VarChar(12)
+  stateCode         String?  @map("state_code") @db.VarChar(5)
+  defaultGstPercent Decimal  @default(18) @map("default_gst_percent") @db.Decimal(5, 2)
+  bankName          String?  @map("bank_name") @db.VarChar(120)
+  bankAccount       String?  @map("bank_account") @db.VarChar(40)
+  bankIfsc          String?  @map("bank_ifsc") @db.VarChar(20)
+  invoicePrefix     String?  @default("INV") @map("invoice_prefix") @db.VarChar(20)
+  legalEntityId     String?  @map("legal_entity_id") @db.Uuid
+  logoUrl           String?  @map("logo_url") @db.VarChar(500)
+  invoiceStampUrl   String?  @map("invoice_stamp_url") @db.VarChar(500)
+  invoiceSignatureUrl String? @map("invoice_signature_url") @db.VarChar(500)
+  authorizedSignatoryName String? @map("authorized_signatory_name") @db.VarChar(120)
+  invoiceTermsNote  String?  @map("invoice_terms_note") @db.Text
+  invoiceFooterNote String?  @map("invoice_footer_note") @db.Text
+  bankBranch        String?  @map("bank_branch") @db.VarChar(120)
+  bankUpi           String?  @map("bank_upi") @db.VarChar(100)
+  bankAccountHolder String?  @map("bank_account_holder") @db.VarChar(120)
+  invoiceConfig     Json     @default("{}") @map("invoice_config")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([slug])
+  @@map("settings")
+  @@schema("manufacture")
+}
+
+model ManufactureProductProfile {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  tenantId            String                  @map("tenant_id") @db.Uuid
+  tenantProductId     String                  @map("tenant_product_id") @db.Uuid
+  productKind         ManufactureProductKind  @default(TRADING) @map("product_kind")
+  buyPrice            Decimal?                @map("buy_price") @db.Decimal(12, 2)
+  mrp                 Decimal?                @db.Decimal(12, 2)
+  sellPrice           Decimal?                @map("sell_price") @db.Decimal(12, 2)
+  discountPct         Decimal?                @default(0) @map("discount_pct") @db.Decimal(5, 2)
+  hsnCode             String?                 @map("hsn_code") @db.VarChar(20)
+  gstPercent          Decimal?                @map("gst_percent") @db.Decimal(5, 2)
+  isGstApplicable     Boolean                 @default(true) @map("is_gst_applicable")
+  primaryUom          String?                 @map("primary_uom") @db.VarChar(20)
+  secondaryUom        String?                 @map("secondary_uom") @db.VarChar(20)
+  secondaryUomFactor  Decimal?                @map("secondary_uom_factor") @db.Decimal(14, 4)
+  sourceLevel         ManufactureSourceLevel? @map("source_level")
+  honeyVariety        String?                 @map("honey_variety") @db.VarChar(100)
+  rawMaterialClass    ManufactureRawMaterialClass? @map("raw_material_class")
+  finishType          String?                 @map("finish_type") @db.VarChar(50)
+  categoryLabel       String?                 @map("category_label") @db.VarChar(120)
+  categoryId          String?                 @map("category_id") @db.Uuid
+  unitsPerCase        Int?                    @default(12) @map("units_per_case")
+  caseLabelPrefix     String?                 @map("case_label_prefix") @db.VarChar(60)
+  createdAt           DateTime                @default(now()) @map("created_at")
+  updatedAt           DateTime                @updatedAt @map("updated_at")
+
+  category ManufactureProductCategory? @relation(fields: [categoryId], references: [id])
+
+  @@unique([tenantId, tenantProductId])
+  @@index([tenantId, productKind])
+  @@map("product_profiles")
+  @@schema("manufacture")
+}
+
+model ManufactureProductCategory {
+  id          String                 @id @default(uuid()) @db.Uuid
+  tenantId    String                 @map("tenant_id") @db.Uuid
+  productKind ManufactureProductKind @map("product_kind")
+  name        String                 @db.VarChar(120)
+  code        String                 @db.VarChar(50)
+  description String?                @db.VarChar(255)
+  sortOrder   Int                    @default(0) @map("sort_order")
+  isActive    Boolean                @default(true) @map("is_active")
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+
+  profiles ManufactureProductProfile[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, productKind])
+  @@map("product_categories")
+  @@schema("manufacture")
+}
+
+model ManufactureVariantCasePack {
+  id                     String   @id @default(uuid()) @db.Uuid
+  tenantId               String   @map("tenant_id") @db.Uuid
+  tenantProductVariantId String   @map("tenant_product_variant_id") @db.Uuid
+  caseName               String   @map("case_name") @db.VarChar(100)
+  heightCm               Decimal? @map("height_cm") @db.Decimal(8, 2)
+  breadthCm              Decimal? @map("breadth_cm") @db.Decimal(8, 2)
+  lengthCm               Decimal? @map("length_cm") @db.Decimal(8, 2)
+  unitsPerCase           Int      @map("units_per_case")
+  labelPrefix            String?  @map("label_prefix") @db.VarChar(60)
+  sortOrder              Int      @default(0) @map("sort_order")
+  isDefault              Boolean  @default(false) @map("is_default")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  @@index([tenantId, tenantProductVariantId])
+  @@map("variant_case_packs")
+  @@schema("manufacture")
+}
+
+model ManufactureBom {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  finishedProductId String   @map("finished_product_id") @db.Uuid
+  version           Int      @default(1)
+  name              String?  @db.VarChar(255)
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  lines      ManufactureBomLine[]
+  workOrders ManufactureWorkOrder[]
+
+  @@unique([tenantId, finishedProductId, version])
+  @@index([tenantId, finishedProductId])
+  @@map("boms")
+  @@schema("manufacture")
+}
+
+model ManufactureBomLine {
+  id                 String  @id @default(uuid()) @db.Uuid
+  bomId              String  @map("bom_id") @db.Uuid
+  componentProductId String  @map("component_product_id") @db.Uuid
+  qtyPerUnit         Decimal @map("qty_per_unit") @db.Decimal(14, 4)
+  scrapPct           Decimal @default(0) @map("scrap_pct") @db.Decimal(5, 2)
+
+  bom ManufactureBom @relation(fields: [bomId], references: [id], onDelete: Cascade)
+
+  @@index([bomId])
+  @@map("bom_lines")
+  @@schema("manufacture")
+}
+
+model ManufactureWorkOrder {
+  id                String                     @id @default(uuid()) @db.Uuid
+  tenantId          String                     @map("tenant_id") @db.Uuid
+  woNo              String                     @map("wo_no") @db.VarChar(50)
+  finishedProductId String                     @map("finished_product_id") @db.Uuid
+  finishedVariantId String?                    @map("finished_variant_id") @db.Uuid
+  bomId             String?                    @map("bom_id") @db.Uuid
+  warehouseId       String                     @map("warehouse_id") @db.Uuid
+  qtyPlanned        Decimal                    @map("qty_planned") @db.Decimal(14, 4)
+  qtyProduced       Decimal                    @default(0) @map("qty_produced") @db.Decimal(14, 4)
+  status            ManufactureWorkOrderStatus @default(DRAFT)
+  scheduledDate     DateTime?                  @map("scheduled_date") @db.Date
+  notes             String?                    @db.Text
+  materialCost      Decimal?                   @map("material_cost") @db.Decimal(14, 2)
+  fgUnitCost        Decimal?                   @map("fg_unit_cost") @db.Decimal(14, 4)
+  wasteQtyTotal     Decimal                    @default(0) @map("waste_qty_total") @db.Decimal(14, 4)
+  completedAt       DateTime?                  @map("completed_at")
+  createdAt         DateTime                   @default(now()) @map("created_at")
+  updatedAt         DateTime                   @updatedAt @map("updated_at")
+  createdBy         String?                    @map("created_by") @db.Uuid
+
+  bom   ManufactureBom?           @relation(fields: [bomId], references: [id])
+  waste ManufactureWasteEntry[]
+
+  @@unique([tenantId, woNo])
+  @@index([tenantId, status])
+  @@index([tenantId, scheduledDate])
+  @@map("work_orders")
+  @@schema("manufacture")
+}
+
+model ManufactureWasteEntry {
+  id           String               @id @default(uuid()) @db.Uuid
+  tenantId     String               @map("tenant_id") @db.Uuid
+  workOrderId  String?              @map("work_order_id") @db.Uuid
+  productId    String               @map("product_id") @db.Uuid
+  variantId    String?              @map("variant_id") @db.Uuid
+  warehouseId  String               @map("warehouse_id") @db.Uuid
+  wasteType    ManufactureWasteType @map("waste_type")
+  quantity     Decimal              @db.Decimal(14, 4)
+  unitCost     Decimal?             @map("unit_cost") @db.Decimal(14, 4)
+  reason       String?              @db.Text
+  recordedAt   DateTime             @default(now()) @map("recorded_at")
+  createdBy    String?              @map("created_by") @db.Uuid
+
+  workOrder ManufactureWorkOrder? @relation(fields: [workOrderId], references: [id])
+
+  @@index([tenantId, recordedAt])
+  @@index([workOrderId])
+  @@map("waste_entries")
+  @@schema("manufacture")
+}
+
+model ManufacturePurchaseOrder {
+  id           String               @id @default(uuid()) @db.Uuid
+  tenantId     String               @map("tenant_id") @db.Uuid
+  poNo         String               @map("po_no") @db.VarChar(50)
+  poCategory   ManufacturePoCategory @default(PACKAGING) @map("po_category")
+  supplierId   String?              @map("supplier_id") @db.Uuid
+  supplierName String?              @map("supplier_name") @db.VarChar(255)
+  warehouseId  String               @map("warehouse_id") @db.Uuid
+  orderDate    DateTime             @map("order_date") @db.Date
+  status       ManufacturePoStatus  @default(DRAFT)
+  advanceAmount Decimal             @default(0) @map("advance_amount") @db.Decimal(14, 2)
+  totalAmount  Decimal              @default(0) @map("total_amount") @db.Decimal(14, 2)
+  submittedAt  DateTime?            @map("submitted_at")
+  approvalL1By String?             @map("approval_l1_by") @db.Uuid
+  approvalL1At DateTime?            @map("approval_l1_at")
+  approvalL2By String?             @map("approval_l2_by") @db.Uuid
+  approvalL2At DateTime?            @map("approval_l2_at")
+  notes        String?              @db.Text
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+  createdBy    String?              @map("created_by") @db.Uuid
+
+  lines ManufacturePurchaseOrderLine[]
+  grns  ManufactureGrn[]
+
+  @@unique([tenantId, poNo])
+  @@index([tenantId, status])
+  @@map("purchase_orders")
+  @@schema("manufacture")
+}
+
+model ManufacturePurchaseOrderLine {
+  id                     String   @id @default(uuid()) @db.Uuid
+  purchaseOrderId        String   @map("purchase_order_id") @db.Uuid
+  tenantProductVariantId String   @map("tenant_product_variant_id") @db.Uuid
+  productName            String   @map("product_name") @db.VarChar(255)
+  quantityOrdered        Decimal  @map("quantity_ordered") @db.Decimal(14, 4)
+  quantityReceived       Decimal  @default(0) @map("quantity_received") @db.Decimal(14, 4)
+  rate                   Decimal  @db.Decimal(12, 2)
+  uom                    String?  @db.VarChar(20)
+  rateUom                String?  @default("KG") @map("rate_uom") @db.VarChar(20)
+  cansOrdered            Int?     @map("cans_ordered")
+  estKgPerCan            Decimal? @map("est_kg_per_can") @db.Decimal(14, 4)
+  gstPercent             Decimal? @map("gst_percent") @db.Decimal(5, 2)
+  isGstApplicable        Boolean  @default(true) @map("is_gst_applicable")
+  sortOrder              Int      @default(0) @map("sort_order")
+
+  purchaseOrder ManufacturePurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderId])
+  @@map("purchase_order_lines")
+  @@schema("manufacture")
+}
+
+model ManufactureGrn {
+  id              String               @id @default(uuid()) @db.Uuid
+  tenantId        String               @map("tenant_id") @db.Uuid
+  grnNo           String               @map("grn_no") @db.VarChar(50)
+  purchaseOrderId String?              @map("purchase_order_id") @db.Uuid
+  supplierId      String?              @map("supplier_id") @db.Uuid
+  supplierName    String?              @map("supplier_name") @db.VarChar(255)
+  warehouseId     String               @map("warehouse_id") @db.Uuid
+  receivedDate    DateTime             @map("received_date") @db.Date
+  sourceType      ManufactureSourceType @default(EXTERNAL_SUPPLIER) @map("source_type")
+  status          ManufactureGrnStatus @default(DRAFT)
+  isHoneyReceive  Boolean              @default(false) @map("is_honey_receive")
+  invoiceFileUrl  String?              @map("invoice_file_url") @db.Text
+  notes           String?              @db.Text
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  createdBy       String?              @map("created_by") @db.Uuid
+
+  purchaseOrder ManufacturePurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  lines         ManufactureGrnLine[]
+  rawLots       ManufactureRawLot[]
+  honeyCans     ManufactureHoneyCan[]
+
+  @@unique([tenantId, grnNo])
+  @@index([tenantId, status])
+  @@map("grns")
+  @@schema("manufacture")
+}
+
+model ManufactureGrnLine {
+  id                     String  @id @default(uuid()) @db.Uuid
+  grnId                  String  @map("grn_id") @db.Uuid
+  tenantProductVariantId String  @map("tenant_product_variant_id") @db.Uuid
+  productName            String  @map("product_name") @db.VarChar(255)
+  declaredQty            Decimal @default(0) @map("declared_qty") @db.Decimal(14, 4)
+  grossWeight            Decimal? @map("gross_weight") @db.Decimal(14, 4)
+  tareWeight             Decimal? @map("tare_weight") @db.Decimal(14, 4)
+  netWeight              Decimal  @map("net_weight") @db.Decimal(14, 4)
+  acceptedQty            Decimal  @map("accepted_qty") @db.Decimal(14, 4)
+  rejectedQty            Decimal  @default(0) @map("rejected_qty") @db.Decimal(14, 4)
+  rate                   Decimal  @db.Decimal(12, 2)
+  supplierLotNo          String?  @map("supplier_lot_no") @db.VarChar(100)
+  sortOrder              Int      @default(0) @map("sort_order")
+
+  grn ManufactureGrn @relation(fields: [grnId], references: [id], onDelete: Cascade)
+
+  @@index([grnId])
+  @@map("grn_lines")
+  @@schema("manufacture")
+}
+
+model ManufactureRawLot {
+  id                String               @id @default(uuid()) @db.Uuid
+  tenantId          String               @map("tenant_id") @db.Uuid
+  lotNo             String               @map("lot_no") @db.VarChar(50)
+  sourceType        ManufactureSourceType @map("source_type")
+  grnId             String?              @map("grn_id") @db.Uuid
+  supplierId        String?              @map("supplier_id") @db.Uuid
+  productId         String               @map("product_id") @db.Uuid
+  variantId         String               @map("variant_id") @db.Uuid
+  warehouseId       String               @map("warehouse_id") @db.Uuid
+  supplierLotNo     String?              @map("supplier_lot_no") @db.VarChar(100)
+  quantityReceived  Decimal              @map("quantity_received") @db.Decimal(14, 4)
+  quantityRemaining Decimal              @map("quantity_remaining") @db.Decimal(14, 4)
+  unitCost          Decimal?             @map("unit_cost") @db.Decimal(14, 4)
+  status            ManufactureLotStatus @default(QUARANTINE)
+  receivedAt        DateTime             @default(now()) @map("received_at")
+  expiryDate        DateTime?            @map("expiry_date") @db.Date
+  qcPassedAt        DateTime?            @map("qc_passed_at")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  createdBy         String?              @map("created_by") @db.Uuid
+
+  grn ManufactureGrn? @relation(fields: [grnId], references: [id])
+
+  @@unique([tenantId, lotNo])
+  @@index([tenantId, status])
+  @@index([tenantId, variantId, status])
+  @@map("raw_lots")
+  @@schema("manufacture")
+}
+
+model ManufactureProductionBatch {
+  id                String                 @id @default(uuid()) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  batchNo           String                 @map("batch_no") @db.VarChar(50)
+  workOrderId       String                 @map("work_order_id") @db.Uuid
+  productId         String                 @map("product_id") @db.Uuid
+  variantId         String                 @map("variant_id") @db.Uuid
+  warehouseId       String                 @map("warehouse_id") @db.Uuid
+  quantityProduced  Decimal                @map("quantity_produced") @db.Decimal(14, 4)
+  quantityRemaining Decimal                @map("quantity_remaining") @db.Decimal(14, 4)
+  unitCost          Decimal?               @map("unit_cost") @db.Decimal(14, 4)
+  status            ManufactureBatchStatus @default(CREATED)
+  producedAt        DateTime               @default(now()) @map("produced_at")
+  releasedAt        DateTime?              @map("released_at")
+  createdAt         DateTime               @default(now()) @map("created_at")
+  createdBy         String?                @map("created_by") @db.Uuid
+
+  @@unique([tenantId, batchNo])
+  @@index([tenantId, workOrderId])
+  @@index([tenantId, status])
+  @@map("production_batches")
+  @@schema("manufacture")
+}
+
+model ManufactureBatchGenealogy {
+  id          String                       @id @default(uuid()) @db.Uuid
+  tenantId    String                       @map("tenant_id") @db.Uuid
+  sourceKind  ManufactureGenealogySourceKind @map("source_kind")
+  sourceId    String                       @map("source_id") @db.Uuid
+  targetBatchId String                     @map("target_batch_id") @db.Uuid
+  quantity    Decimal                      @db.Decimal(14, 4)
+  recordedAt  DateTime                     @default(now()) @map("recorded_at")
+  workOrderId String?                      @map("work_order_id") @db.Uuid
+
+  @@index([tenantId, sourceKind, sourceId])
+  @@index([tenantId, targetBatchId])
+  @@map("batch_genealogy")
+  @@schema("manufacture")
+}
+
+model ManufactureQcRecord {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenantId         String              @map("tenant_id") @db.Uuid
+  entityType       String              @map("entity_type") @db.VarChar(30)
+  entityId         String              @map("entity_id") @db.Uuid
+  decision         ManufactureQcDecision
+  moisturePct      Decimal?            @map("moisture_pct") @db.Decimal(5, 2)
+  sugarBrickValue  Decimal?            @map("sugar_brick_value") @db.Decimal(6, 2)
+  roomTempC        Decimal?            @map("room_temp_c") @db.Decimal(5, 2)
+  notes            String?             @db.Text
+  recordedAt       DateTime            @default(now()) @map("recorded_at")
+  recordedBy       String?             @map("recorded_by") @db.Uuid
+
+  @@index([tenantId, entityType, entityId])
+  @@map("qc_records")
+  @@schema("manufacture")
+}
+
+model ManufactureHoneyCan {
+  id                     String               @id @default(uuid()) @db.Uuid
+  tenantId               String               @map("tenant_id") @db.Uuid
+  canNo                  String               @map("can_no") @db.VarChar(50)
+  barcode                String               @db.VarChar(100)
+  grnId                  String?              @map("grn_id") @db.Uuid
+  grnLineId              String?              @map("grn_line_id") @db.Uuid
+  rawLotId               String?              @map("raw_lot_id") @db.Uuid
+  productId              String               @map("product_id") @db.Uuid
+  variantId              String               @map("variant_id") @db.Uuid
+  honeyTypeName          String?              @map("honey_type_name") @db.VarChar(255)
+  grossWeightKg          Decimal?             @map("gross_weight_kg") @db.Decimal(14, 4)
+  tareWeightKg           Decimal?             @map("tare_weight_kg") @db.Decimal(14, 4)
+  netWeightKg            Decimal              @map("net_weight_kg") @db.Decimal(14, 4)
+  ratePerKg              Decimal?             @map("rate_per_kg") @db.Decimal(12, 2)
+  lineAmount             Decimal              @map("line_amount") @db.Decimal(14, 2)
+  status                 ManufactureLotStatus @default(QUARANTINE)
+  moisturePct            Decimal?             @map("moisture_pct") @db.Decimal(5, 2)
+  sugarBrickValue        Decimal?             @map("sugar_brick_value") @db.Decimal(6, 2)
+  roomTempC              Decimal?             @map("room_temp_c") @db.Decimal(5, 2)
+  qcDecision             ManufactureQcDecision? @map("qc_decision")
+  qcAt                   DateTime?            @map("qc_at")
+  qcBy                   String?              @map("qc_by") @db.Uuid
+  receiveStickerPrintedAt DateTime?           @map("receive_sticker_printed_at")
+  qcStickerPrintedAt     DateTime?            @map("qc_sticker_printed_at")
+  processingStatus       ManufactureCanProcessingStatus? @default(AVAILABLE) @map("processing_status")
+  emptiedAt              DateTime?            @map("emptied_at")
+  emptiedBy              String?              @map("emptied_by") @db.Uuid
+  createdAt              DateTime             @default(now()) @map("created_at")
+  createdBy              String?              @map("created_by") @db.Uuid
+
+  grn ManufactureGrn? @relation(fields: [grnId], references: [id])
+
+  @@unique([tenantId, canNo])
+  @@unique([tenantId, barcode])
+  @@index([tenantId, status])
+  @@index([tenantId, grnId])
+  @@map("honey_cans")
+  @@schema("manufacture")
+}
+
+model ManufacturePartnerLedgerEntry {
+  id           String                     @id @default(uuid()) @db.Uuid
+  tenantId     String                     @map("tenant_id") @db.Uuid
+  partnerId    String                     @map("partner_id") @db.Uuid
+  entryType    ManufactureLedgerEntryType @map("entry_type")
+  refType      String?                    @map("ref_type") @db.VarChar(30)
+  refId        String?                    @map("ref_id") @db.Uuid
+  refNo        String?                    @map("ref_no") @db.VarChar(50)
+  debit        Decimal                    @default(0) @db.Decimal(14, 2)
+  credit       Decimal                    @default(0) @db.Decimal(14, 2)
+  balanceAfter Decimal                    @default(0) @map("balance_after") @db.Decimal(14, 2)
+  notes        String?                    @db.Text
+  entryDate    DateTime                   @default(now()) @map("entry_date") @db.Date
+  createdAt    DateTime                   @default(now()) @map("created_at")
+  createdBy    String?                    @map("created_by") @db.Uuid
+
+  @@index([tenantId, partnerId, entryDate])
+  @@map("partner_ledger_entries")
+  @@schema("manufacture")
+}
+
+enum ManufactureSupplyBillStatus {
+  OPEN
+  PARTIALLY_PAID
+  PAID
+  INVOICED
+  CANCELLED
+
+  @@schema("manufacture")
+}
+
+enum ManufactureSalePaymentMode {
+  CASH
+  CREDIT
+  UPI
+  BANK
+  SPLIT
+
+  @@schema("manufacture")
+}
+
+enum ManufactureGatePassStatus {
+  PENDING
+  EXIT_APPROVED
+  RETURNED
+  CANCELLED
+
+  @@schema("manufacture")
+}
+
+enum ManufactureExpenseCategory {
+  POWER
+  WAGES
+  RENT
+  TRANSPORT
+  RAW_MATERIAL
+  MAINTENANCE
+  PACKAGING
+  OTHER
+
+  @@schema("manufacture")
+}
+
+model ManufactureSupplyBill {
+  id            String                      @id @default(uuid()) @db.Uuid
+  tenantId      String                      @map("tenant_id") @db.Uuid
+  billNo        String                      @map("bill_no") @db.VarChar(50)
+  billDate      DateTime                    @map("bill_date") @db.Date
+  partnerId     String?                     @map("partner_id") @db.Uuid
+  customerName  String?                     @map("customer_name") @db.VarChar(255)
+  saleChannel   String                      @default("WHOLESALE") @map("sale_channel") @db.VarChar(20)
+  paymentMode   ManufactureSalePaymentMode  @map("payment_mode")
+  gstTreatment  String                      @default("EXCLUSIVE") @map("gst_treatment") @db.VarChar(12)
+  status        ManufactureSupplyBillStatus @default(OPEN)
+  subtotal      Decimal                     @db.Decimal(14, 2)
+  taxAmount     Decimal                     @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  grandTotal    Decimal                     @map("grand_total") @db.Decimal(14, 2)
+  amountPaid    Decimal                     @default(0) @map("amount_paid") @db.Decimal(14, 2)
+  balanceDue    Decimal                     @default(0) @map("balance_due") @db.Decimal(14, 2)
+  dueDate       DateTime?                   @map("due_date") @db.Date
+  gstInvoiceId  String?                     @map("gst_invoice_id") @db.Uuid
+  gstInvoiceNo  String?                     @map("gst_invoice_no") @db.VarChar(50)
+  notes         String?                     @db.Text
+  createdAt     DateTime                    @default(now()) @map("created_at")
+  createdBy     String?                     @map("created_by") @db.Uuid
+
+  lines    ManufactureSupplyBillLine[]
+  payments ManufactureSupplyBillPayment[]
+  gatePass ManufactureGatePass?
+
+  @@unique([tenantId, billNo])
+  @@index([tenantId, billDate])
+  @@index([tenantId, partnerId])
+  @@index([tenantId, status])
+  @@map("supply_bills")
+  @@schema("manufacture")
+}
+
+model ManufactureSupplyBillLine {
+  id                     String  @id @default(uuid()) @db.Uuid
+  supplyBillId           String  @map("supply_bill_id") @db.Uuid
+  tenantProductVariantId String  @map("tenant_product_variant_id") @db.Uuid
+  productName            String  @map("product_name") @db.VarChar(255)
+  hsnCode                String? @map("hsn_code") @db.VarChar(20)
+  gstPercent             Decimal @default(0) @map("gst_percent") @db.Decimal(5, 2)
+  quantity               Decimal @db.Decimal(14, 4)
+  uom                    String? @db.VarChar(20)
+  rate                   Decimal @db.Decimal(12, 2)
+  taxableAmount          Decimal @default(0) @map("taxable_amount") @db.Decimal(14, 2)
+  taxAmount              Decimal @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  lineTotal              Decimal @map("line_total") @db.Decimal(14, 2)
+  sortOrder              Int     @default(0) @map("sort_order")
+
+  supplyBill ManufactureSupplyBill @relation(fields: [supplyBillId], references: [id], onDelete: Cascade)
+
+  @@index([supplyBillId])
+  @@map("supply_bill_lines")
+  @@schema("manufacture")
+}
+
+enum ManufacturePaymentApprovalStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+
+  @@schema("manufacture")
+}
+
+model ManufactureSupplyBillPayment {
+  id              String                           @id @default(uuid()) @db.Uuid
+  tenantId        String                           @map("tenant_id") @db.Uuid
+  supplyBillId    String                           @map("supply_bill_id") @db.Uuid
+  receiptNo       String?                          @map("receipt_no") @db.VarChar(50)
+  amount          Decimal                          @db.Decimal(14, 2)
+  paymentMode     String?                          @map("payment_mode") @db.VarChar(20)
+  transactionRef  String?                          @map("transaction_ref") @db.VarChar(100)
+  documentUrl     String?                          @map("document_url") @db.VarChar(500)
+  documentName    String?                          @map("document_name") @db.VarChar(200)
+  status          ManufacturePaymentApprovalStatus @default(APPROVED)
+  notes           String?                          @db.Text
+  paidAt          DateTime                         @default(now()) @map("paid_at")
+  createdBy       String?                          @map("created_by") @db.Uuid
+  approvedBy      String?                          @map("approved_by") @db.Uuid
+  approvedAt      DateTime?                        @map("approved_at")
+  rejectedBy      String?                          @map("rejected_by") @db.Uuid
+  rejectedAt      DateTime?                        @map("rejected_at")
+  rejectionReason String?                          @map("rejection_reason") @db.Text
+
+  supplyBill ManufactureSupplyBill @relation(fields: [supplyBillId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, supplyBillId])
+  @@index([tenantId, status])
+  @@map("supply_bill_payments")
+  @@schema("manufacture")
+}
+
+model ManufactureGatePass {
+  id              String                    @id @default(uuid()) @db.Uuid
+  tenantId        String                    @map("tenant_id") @db.Uuid
+  passNo          String                    @map("pass_no") @db.VarChar(50)
+  qrToken         String                    @unique @map("qr_token") @db.VarChar(80)
+  supplyBillId    String?                   @unique @map("supply_bill_id") @db.Uuid
+  vehicleNo       String?                   @map("vehicle_no") @db.VarChar(30)
+  driverName      String?                   @map("driver_name") @db.VarChar(120)
+  driverMobile    String?                   @map("driver_mobile") @db.VarChar(15)
+  itemsSummary    String?                   @map("items_summary") @db.VarChar(500)
+  status          ManufactureGatePassStatus @default(PENDING)
+  exitAt          DateTime?                 @map("exit_at")
+  exitApprovedBy  String?                   @map("exit_approved_by") @db.Uuid
+  exitScannedAt   DateTime?                 @map("exit_scanned_at")
+  notes           String?                   @db.Text
+  createdAt       DateTime                  @default(now()) @map("created_at")
+  createdBy       String?                   @map("created_by") @db.Uuid
+
+  supplyBill ManufactureSupplyBill? @relation(fields: [supplyBillId], references: [id])
+
+  @@unique([tenantId, passNo])
+  @@index([tenantId, status])
+  @@map("gate_passes")
+  @@schema("manufacture")
+}
+
+model ManufactureEmployee {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  employeeCode String   @map("employee_code") @db.VarChar(30)
+  fullName     String   @map("full_name") @db.VarChar(150)
+  mobile       String?  @db.VarChar(15)
+  designation  String?  @db.VarChar(100)
+  department   String?  @db.VarChar(100)
+  roleCode     String?  @map("role_code") @db.VarChar(50)
+  dailyWage    Decimal? @map("daily_wage") @db.Decimal(12, 2)
+  isActive     Boolean  @default(true) @map("is_active")
+  joinedAt     DateTime? @map("joined_at") @db.Date
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, employeeCode])
+  @@index([tenantId, isActive])
+  @@map("employees")
+  @@schema("manufacture")
+}
+
+model ManufactureExpense {
+  id          String                     @id @default(uuid()) @db.Uuid
+  tenantId    String                     @map("tenant_id") @db.Uuid
+  expenseNo   String                     @map("expense_no") @db.VarChar(50)
+  category    ManufactureExpenseCategory
+  expenseDate DateTime                   @map("expense_date") @db.Date
+  amount      Decimal                    @db.Decimal(14, 2)
+  vendorName  String?                    @map("vendor_name") @db.VarChar(150)
+  description String?                    @db.Text
+  referenceNo String?                    @map("reference_no") @db.VarChar(80)
+  paidVia     String?                    @map("paid_via") @db.VarChar(30)
+  createdAt   DateTime                   @default(now()) @map("created_at")
+  createdBy   String?                    @map("created_by") @db.Uuid
+
+  @@unique([tenantId, expenseNo])
+  @@index([tenantId, expenseDate])
+  @@index([tenantId, category])
+  @@map("expenses")
+  @@schema("manufacture")
+}
+
+model ManufactureCollectionFollowUp {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  supplyBillId String    @map("supply_bill_id") @db.Uuid
+  followUpDate DateTime  @map("follow_up_date") @db.Date
+  channel      String    @db.VarChar(20)
+  notes        String?   @db.Text
+  nextFollowUp DateTime? @map("next_follow_up") @db.Date
+  createdBy    String?   @map("created_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([tenantId, supplyBillId])
+  @@index([tenantId, nextFollowUp])
+  @@map("collection_follow_ups")
+  @@schema("manufacture")
+}
+
+enum ManufactureTankStatus {
+  EMPTY
+  FILLING
+  READY
+  DEPLETED
+  WASTE_PENDING
+
+  @@schema("manufacture")
+}
+
+enum ManufactureCanProcessingStatus {
+  AVAILABLE
+  EMPTIED
+
+  @@schema("manufacture")
+}
+
+enum ManufactureTankLotStatus {
+  FILLING
+  READY
+  DEPLETED
+  CLOSED
+
+  @@schema("manufacture")
+}
+
+enum ManufacturePackingRunStatus {
+  DRAFT
+  COMPLETED
+  CANCELLED
+
+  @@schema("manufacture")
+}
+
+enum ManufactureTankWastageStatus {
+  PENDING_L2
+  APPROVED
+  REJECTED
+
+  @@schema("manufacture")
+}
+
+model ManufactureProcessingTank {
+  id                    String               @id @default(uuid()) @db.Uuid
+  tenantId              String               @map("tenant_id") @db.Uuid
+  warehouseId           String               @map("warehouse_id") @db.Uuid
+  name                  String               @db.VarChar(120)
+  tankCode              String               @map("tank_code") @db.VarChar(50)
+  capacityLiters        Decimal              @default(1000) @map("capacity_liters") @db.Decimal(14, 2)
+  honeyDensityKgPerLiter Decimal             @default(1.42) @map("honey_density_kg_per_liter") @db.Decimal(6, 4)
+  currentHoneyKg        Decimal              @default(0) @map("current_honey_kg") @db.Decimal(14, 4)
+  status                ManufactureTankStatus @default(EMPTY)
+  activeLotId           String?              @map("active_lot_id") @db.Uuid
+  notes                 String?              @db.Text
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @updatedAt @map("updated_at")
+  createdBy             String?              @map("created_by") @db.Uuid
+
+  lots       ManufactureTankLot[]
+  fillEntries ManufactureTankFillEntry[]
+  wastage    ManufactureTankWastageRequest[]
+
+  @@unique([tenantId, tankCode])
+  @@index([tenantId, status])
+  @@map("processing_tanks")
+  @@schema("manufacture")
+}
+
+model ManufactureTankLot {
+  id              String                  @id @default(uuid()) @db.Uuid
+  tenantId        String                  @map("tenant_id") @db.Uuid
+  tankId          String                  @map("tank_id") @db.Uuid
+  lotNo           String?                 @map("lot_no") @db.VarChar(50)
+  totalKgSealed   Decimal                 @default(0) @map("total_kg_sealed") @db.Decimal(14, 4)
+  qtyRemainingKg  Decimal                 @default(0) @map("qty_remaining_kg") @db.Decimal(14, 4)
+  avgCostPerKg    Decimal                 @default(0) @map("avg_cost_per_kg") @db.Decimal(14, 4)
+  moisturePct     Decimal?                @map("moisture_pct") @db.Decimal(5, 2)
+  sugarBrickValue Decimal?                @map("sugar_brick_value") @db.Decimal(6, 2)
+  roomTempC       Decimal?                @map("room_temp_c") @db.Decimal(5, 2)
+  expiryDate      DateTime?               @map("expiry_date") @db.Date
+  status          ManufactureTankLotStatus @default(FILLING)
+  sealedAt        DateTime?               @map("sealed_at")
+  createdAt       DateTime                @default(now()) @map("created_at")
+  createdBy       String?                 @map("created_by") @db.Uuid
+
+  tank         ManufactureProcessingTank @relation(fields: [tankId], references: [id])
+  fillEntries  ManufactureTankFillEntry[]
+  packingRuns  ManufacturePackingRun[]
+
+  @@unique([tenantId, lotNo])
+  @@index([tenantId, status])
+  @@map("tank_lots")
+  @@schema("manufacture")
+}
+
+model ManufactureTankFillEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  tankId    String   @map("tank_id") @db.Uuid
+  tankLotId String?  @map("tank_lot_id") @db.Uuid
+  canId     String   @map("can_id") @db.Uuid
+  honeyKg   Decimal  @map("honey_kg") @db.Decimal(14, 4)
+  costPerKg Decimal  @default(0) @map("cost_per_kg") @db.Decimal(14, 4)
+  pouredAt  DateTime @default(now()) @map("poured_at")
+  pouredBy  String?  @map("poured_by") @db.Uuid
+
+  tank    ManufactureProcessingTank @relation(fields: [tankId], references: [id])
+  tankLot ManufactureTankLot?       @relation(fields: [tankLotId], references: [id])
+
+  @@index([tenantId, tankId])
+  @@index([tenantId, canId])
+  @@map("tank_fill_entries")
+  @@schema("manufacture")
+}
+
+model ManufactureHoneyBomSpec {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  bomId            String   @unique @map("bom_id") @db.Uuid
+  rawHoneyName     String?  @map("raw_honey_name") @db.VarChar(255)
+  honeyPerUnitKg   Decimal  @default(0.5) @map("honey_per_unit_kg") @db.Decimal(14, 4)
+  honeyUom         String   @default("KG") @map("honey_uom") @db.VarChar(10)
+  bottleProductId  String?  @map("bottle_product_id") @db.Uuid
+  capProductId     String?  @map("cap_product_id") @db.Uuid
+  stickerProductId String?  @map("sticker_product_id") @db.Uuid
+  bottlesPerUnit   Int      @default(1) @map("bottles_per_unit")
+  capsPerUnit      Int      @default(1) @map("caps_per_unit")
+  stickersPerUnit  Int      @default(1) @map("stickers_per_unit")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("honey_bom_specs")
+  @@schema("manufacture")
+}
+
+model ManufacturePackingRun {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  tenantId           String                    @map("tenant_id") @db.Uuid
+  runNo              String                    @map("run_no") @db.VarChar(50)
+  bomId              String                    @map("bom_id") @db.Uuid
+  tankLotId          String                    @map("tank_lot_id") @db.Uuid
+  warehouseId        String                    @map("warehouse_id") @db.Uuid
+  qtyBottles         Int                       @map("qty_bottles")
+  honeyKgUsed        Decimal                   @map("honey_kg_used") @db.Decimal(14, 4)
+  honeyCost          Decimal                   @default(0) @map("honey_cost") @db.Decimal(14, 2)
+  packagingCost      Decimal                   @default(0) @map("packaging_cost") @db.Decimal(14, 2)
+  totalCost          Decimal                   @default(0) @map("total_cost") @db.Decimal(14, 2)
+  gstPercent         Decimal                   @default(5) @map("gst_percent") @db.Decimal(5, 2)
+  gstAmount          Decimal                   @default(0) @map("gst_amount") @db.Decimal(14, 2)
+  costWithGst        Decimal                   @default(0) @map("cost_with_gst") @db.Decimal(14, 2)
+  unitCost           Decimal                   @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  suggestedSellPrice Decimal?                  @map("suggested_sell_price") @db.Decimal(14, 2)
+  productionBatchId  String?                   @map("production_batch_id") @db.Uuid
+  status             ManufacturePackingRunStatus @default(COMPLETED)
+  packedAt           DateTime                  @default(now()) @map("packed_at")
+  createdBy          String?                   @map("created_by") @db.Uuid
+
+  tankLot ManufactureTankLot @relation(fields: [tankLotId], references: [id])
+
+  @@unique([tenantId, runNo])
+  @@map("packing_runs")
+  @@schema("manufacture")
+}
+
+model ManufactureTankWastageRequest {
+  id         String                     @id @default(uuid()) @db.Uuid
+  tenantId   String                     @map("tenant_id") @db.Uuid
+  tankId     String                     @map("tank_id") @db.Uuid
+  tankLotId  String?                    @map("tank_lot_id") @db.Uuid
+  capacityKg Decimal                    @map("capacity_kg") @db.Decimal(14, 4)
+  filledKg   Decimal                    @map("filled_kg") @db.Decimal(14, 4)
+  packedKg   Decimal                    @default(0) @map("packed_kg") @db.Decimal(14, 4)
+  wastageKg  Decimal                    @map("wastage_kg") @db.Decimal(14, 4)
+  reason     String?                    @db.Text
+  status     ManufactureTankWastageStatus @default(PENDING_L2)
+  approvedBy String?                    @map("approved_by") @db.Uuid
+  approvedAt DateTime?                  @map("approved_at")
+  createdAt  DateTime                   @default(now()) @map("created_at")
+  createdBy  String?                    @map("created_by") @db.Uuid
+
+  tank ManufactureProcessingTank @relation(fields: [tankId], references: [id])
+
+  @@index([tenantId, status])
+  @@map("tank_wastage_requests")
+  @@schema("manufacture")
+}
+
+// ============================================================================
+// GROWTH SCHEMA — Insurance Growth Engine (ads, leads, AI — phased rollout)
+// ============================================================================
+
+enum GrowthConnectionProvider {
+  META_ADS
+  GOOGLE_ADS
+  WHATSAPP
+
+  @@schema("growth")
+}
+
+enum GrowthConnectionStatus {
+  PENDING
+  CONNECTED
+  NEEDS_RECONNECT
+  ERROR
+  DISCONNECTED
+
+  @@schema("growth")
+}
+
+enum GrowthFunnelType {
+  CUSTOMER
+  ADVISOR
+
+  @@schema("growth")
+}
+
+enum GrowthRequestStatus {
+  DRAFT
+  REQUESTED
+  AI_DRAFT
+  CREATIVE_PENDING
+  REVIEW
+  CLIENT_APPROVAL
+  READY_TO_PUBLISH
+  PUBLISHING
+  ACTIVE
+  PAUSED
+  COMPLETED
+  REJECTED
+  CANCELLED
+  ACTION_REQUIRED
+
+  @@schema("growth")
+}
+
+enum GrowthInsuranceProduct {
+  HEALTH
+  LIFE
+  MOTOR
+  OTHER
+
+  @@schema("growth")
+}
+
+enum GrowthCreativeMode {
+  UPLOAD
+  ASK_GUMASTA
+
+  @@schema("growth")
+}
+
+enum GrowthLandingType {
+  LEAD_FORM
+  WEBSITE
+  WHATSAPP
+
+  @@schema("growth")
+}
+
+enum GrowthStartMode {
+  IMMEDIATE
+  SCHEDULED
+
+  @@schema("growth")
+}
+
+enum GrowthActorType {
+  USER
+  AI
+  OPERATOR
+  SYSTEM
+
+  @@schema("growth")
+}
+
+model GrowthSettings {
+  tenantId              String   @id @map("tenant_id") @db.Uuid
+  organizationName      String   @default("Growth Engine") @map("organization_name") @db.VarChar(255)
+  slug                  String   @db.VarChar(100)
+  tagline               String?  @db.VarChar(255)
+  primaryColor          String?  @map("primary_color") @db.VarChar(20)
+  phone                 String?  @db.VarChar(20)
+  email                 String?  @db.VarChar(255)
+  autopilotEnabled      Boolean  @default(false) @map("autopilot_enabled")
+  mockProviders         Boolean  @default(true) @map("mock_providers")
+  voiceConsentRequired  Boolean  @default(true) @map("voice_consent_required")
+  voiceRetentionDays    Int      @default(90) @map("voice_retention_days")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@unique([slug])
+  @@map("settings")
+  @@schema("growth")
+}
+
+model GrowthIntegrationConnection {
+  id              String                   @id @default(uuid()) @db.Uuid
+  tenantId        String                   @map("tenant_id") @db.Uuid
+  provider        GrowthConnectionProvider
+  status          GrowthConnectionStatus   @default(PENDING)
+  externalAccountId String?                @map("external_account_id") @db.VarChar(120)
+  externalAccountName String?              @map("external_account_name") @db.VarChar(255)
+  providerUserId  String?                  @map("provider_user_id") @db.VarChar(64)
+  tokenExpiresAt  DateTime?                @map("token_expires_at")
+  metadataJson    Json                     @default("{}") @map("metadata_json") @db.JsonB
+  tokenEncrypted  String?                  @map("token_encrypted") @db.Text
+  lastHealthAt    DateTime?                @map("last_health_at")
+  lastError       String?                  @map("last_error") @db.VarChar(500)
+  createdAt       DateTime                 @default(now()) @map("created_at")
+  updatedAt       DateTime                 @updatedAt @map("updated_at")
+  metaAssets      GrowthMetaAsset[]
+
+  @@unique([tenantId, provider])
+  @@index([tenantId, status])
+  @@map("integration_connections")
+  @@schema("growth")
+}
+
+model GrowthMetaAsset {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  integrationId   String   @map("integration_id") @db.Uuid
+  assetType       String   @map("asset_type") @db.VarChar(40)
+  providerAssetId String   @map("provider_asset_id") @db.VarChar(120)
+  name            String   @db.VarChar(255)
+  status          String   @default("active") @db.VarChar(20)
+  metadataJson    Json     @default("{}") @map("metadata_json") @db.JsonB
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  integration GrowthIntegrationConnection @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@unique([integrationId, providerAssetId])
+  @@index([tenantId, assetType])
+  @@map("meta_assets")
+  @@schema("growth")
+}
+
+model GrowthBudgetPolicy {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @unique @map("tenant_id") @db.Uuid
+  dailyBudgetLimit      Decimal? @map("daily_budget_limit") @db.Decimal(14, 2)
+  monthlyBudgetCap      Decimal? @map("monthly_budget_cap") @db.Decimal(14, 2)
+  maxCampaignBudget     Decimal? @map("max_campaign_budget") @db.Decimal(14, 2)
+  aiMaxChangePercent    Decimal  @default(20) @map("ai_max_change_percent") @db.Decimal(5, 2)
+  approvalThresholdPct  Decimal  @default(15) @map("approval_threshold_pct") @db.Decimal(5, 2)
+  currency              String   @default("INR") @db.VarChar(3)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("budget_policies")
+  @@schema("growth")
+}
+
+model GrowthWebhookEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String?  @map("tenant_id") @db.Uuid
+  provider        String   @db.VarChar(40)
+  externalEventId String   @map("external_event_id") @db.VarChar(255)
+  payloadJson     Json     @map("payload_json") @db.JsonB
+  processedAt     DateTime? @map("processed_at")
+  errorMessage    String?  @map("error_message") @db.VarChar(500)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([provider, externalEventId])
+  @@index([tenantId, createdAt])
+  @@map("webhook_events")
+  @@schema("growth")
+}
+
+model GrowthCampaignRequest {
+  id                String                 @id @default(uuid()) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  requestNo         String                 @map("request_no") @db.VarChar(40)
+  funnelType        GrowthFunnelType       @map("funnel_type")
+  insuranceProduct  GrowthInsuranceProduct @map("insurance_product")
+  productLabel      String?                @map("product_label") @db.VarChar(120)
+  geographyJson     Json                   @default("{}") @map("geography_json") @db.JsonB
+  dailyBudget       Decimal                @map("daily_budget") @db.Decimal(14, 2)
+  monthlyBudgetCap  Decimal?               @map("monthly_budget_cap") @db.Decimal(14, 2)
+  languagesJson     Json                   @default("[]") @map("languages_json") @db.JsonB
+  offerText         String?                @map("offer_text") @db.VarChar(500)
+  creativeMode      GrowthCreativeMode     @map("creative_mode")
+  creativeNotes     String?                @map("creative_notes") @db.Text
+  landingType       GrowthLandingType      @map("landing_type")
+  landingUrl        String?                @map("landing_url") @db.VarChar(500)
+  startMode         GrowthStartMode        @map("start_mode")
+  scheduledStartAt  DateTime?              @map("scheduled_start_at")
+  status            GrowthRequestStatus    @default(DRAFT)
+  planSummaryJson   Json                   @default("{}") @map("plan_summary_json") @db.JsonB
+  internalNotes     String?                @map("internal_notes") @db.Text
+  submittedAt       DateTime?              @map("submitted_at")
+  createdBy         String?                @map("created_by") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
+
+  audits GrowthCampaignRequestAudit[]
+  campaigns GrowthCampaign[]
+
+  @@unique([tenantId, requestNo])
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@map("campaign_requests")
+  @@schema("growth")
+}
+
+model GrowthCampaignRequestAudit {
+  id          String              @id @default(uuid()) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  requestId   String              @map("request_id") @db.Uuid
+  actorType   GrowthActorType     @map("actor_type")
+  actorId     String?             @map("actor_id") @db.Uuid
+  fromStatus  GrowthRequestStatus? @map("from_status")
+  toStatus    GrowthRequestStatus @map("to_status")
+  snapshotJson Json               @default("{}") @map("snapshot_json") @db.JsonB
+  createdAt   DateTime            @default(now()) @map("created_at")
+
+  request GrowthCampaignRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, requestId])
+  @@map("campaign_request_audits")
+  @@schema("growth")
+}
+
+enum GrowthCampaignStatus {
+  DRAFT
+  BUILDING
+  PREFLIGHT
+  READY_TO_PUBLISH
+  PUBLISHING
+  ACTIVE
+  PAUSED
+  COMPLETED
+  FAILED
+  ARCHIVED
+
+  @@schema("growth")
+}
+
+enum GrowthCampaignProviderTarget {
+  META_ADS
+  GOOGLE_ADS
+  META_AND_GOOGLE
+
+  @@schema("growth")
+}
+
+enum GrowthPublishMode {
+  MOCK
+  LIVE
+
+  @@schema("growth")
+}
+
+enum GrowthCreativeStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+
+  @@schema("growth")
+}
+
+model GrowthCampaign {
+  id               String                       @id @default(uuid()) @db.Uuid
+  tenantId         String                       @map("tenant_id") @db.Uuid
+  requestId        String?                      @map("request_id") @db.Uuid
+  campaignNo       String                       @map("campaign_no") @db.VarChar(40)
+  name             String                       @db.VarChar(255)
+  funnelType       GrowthFunnelType             @map("funnel_type")
+  insuranceProduct GrowthInsuranceProduct       @map("insurance_product")
+  status           GrowthCampaignStatus         @default(DRAFT)
+  providerTarget   GrowthCampaignProviderTarget @map("provider_target")
+  dailyBudget      Decimal                      @map("daily_budget") @db.Decimal(14, 2)
+  publishMode      GrowthPublishMode            @default(MOCK) @map("publish_mode")
+  externalIdsJson  Json                         @default("{}") @map("external_ids_json") @db.JsonB
+  metricsJson      Json                         @default("{}") @map("metrics_json") @db.JsonB
+  preflightJson    Json                         @default("{}") @map("preflight_json") @db.JsonB
+  lastSyncAt       DateTime?                    @map("last_sync_at")
+  publishedAt      DateTime?                    @map("published_at")
+  pausedAt         DateTime?                    @map("paused_at")
+  createdBy        String?                      @map("created_by") @db.Uuid
+  createdAt        DateTime                     @default(now()) @map("created_at")
+  updatedAt        DateTime                     @updatedAt @map("updated_at")
+
+  request    GrowthCampaignRequest?      @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  adSets     GrowthAdSet[]
+  creatives  GrowthCreative[]
+  audits     GrowthCampaignAudit[]
+  snapshots  GrowthCampaignSyncSnapshot[]
+  leads      GrowthLead[]
+
+  @@unique([tenantId, campaignNo])
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@map("campaigns")
+  @@schema("growth")
+}
+
+model GrowthAdSet {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  campaignId    String   @map("campaign_id") @db.Uuid
+  name          String   @db.VarChar(255)
+  targetingJson Json     @default("{}") @map("targeting_json") @db.JsonB
+  dailyBudget   Decimal? @map("daily_budget") @db.Decimal(14, 2)
+  externalId    String?  @map("external_id") @db.VarChar(120)
+  status        String   @default("DRAFT") @db.VarChar(30)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  campaign GrowthCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  ads      GrowthAd[]
+
+  @@index([tenantId, campaignId])
+  @@map("ad_sets")
+  @@schema("growth")
+}
+
+model GrowthCreative {
+  id           String               @id @default(uuid()) @db.Uuid
+  tenantId     String               @map("tenant_id") @db.Uuid
+  campaignId   String               @map("campaign_id") @db.Uuid
+  headline     String?              @db.VarChar(255)
+  primaryText  String?              @map("primary_text") @db.Text
+  imageUrl     String?              @map("image_url") @db.VarChar(500)
+  status       GrowthCreativeStatus @default(DRAFT)
+  metadataJson Json                 @default("{}") @map("metadata_json") @db.JsonB
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  campaign GrowthCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  ads      GrowthAd[]
+
+  @@index([tenantId, campaignId])
+  @@map("creatives")
+  @@schema("growth")
+}
+
+model GrowthPosterTemplate {
+  id              String   @id @default(uuid()) @db.Uuid
+  title           String   @db.VarChar(200)
+  adType          String   @default("CUSTOMER") @map("ad_type") @db.VarChar(30)
+  productType     String?  @map("product_type") @db.VarChar(30)
+  imageUrl        String   @map("image_url") @db.VarChar(500)
+  headline        String?  @db.VarChar(255)
+  primaryText     String?  @map("primary_text") @db.Text
+  contactHint     String?  @map("contact_hint") @db.VarChar(120)
+  metadataJson    Json     @default("{}") @map("metadata_json") @db.JsonB
+  active          Boolean  @default(true)
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([active, sortOrder])
+  @@map("poster_templates")
+  @@schema("growth")
+}
+
+model GrowthAd {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  adSetId    String   @map("ad_set_id") @db.Uuid
+  creativeId String?  @map("creative_id") @db.Uuid
+  name       String   @db.VarChar(255)
+  externalId String?  @map("external_id") @db.VarChar(120)
+  status     String   @default("DRAFT") @db.VarChar(30)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  adSet    GrowthAdSet     @relation(fields: [adSetId], references: [id], onDelete: Cascade)
+  creative GrowthCreative? @relation(fields: [creativeId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, adSetId])
+  @@map("ads")
+  @@schema("growth")
+}
+
+model GrowthCampaignAudit {
+  id           String              @id @default(uuid()) @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
+  campaignId   String              @map("campaign_id") @db.Uuid
+  actorType    GrowthActorType     @map("actor_type")
+  actorId      String?             @map("actor_id") @db.Uuid
+  fromStatus   GrowthCampaignStatus? @map("from_status")
+  toStatus     GrowthCampaignStatus  @map("to_status")
+  snapshotJson Json                @default("{}") @map("snapshot_json") @db.JsonB
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  campaign GrowthCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, campaignId])
+  @@map("campaign_audits")
+  @@schema("growth")
+}
+
+model GrowthCampaignSyncSnapshot {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  campaignId   String   @map("campaign_id") @db.Uuid
+  snapshotJson Json     @map("snapshot_json") @db.JsonB
+  syncedAt     DateTime @default(now()) @map("synced_at")
+
+  campaign GrowthCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, campaignId, syncedAt])
+  @@map("campaign_sync_snapshots")
+  @@schema("growth")
+}
+
+enum GrowthLeadStage {
+  RAW
+  VALID
+  QUALIFIED
+  HOT
+  CONVERTED
+  REJECTED
+  DUPLICATE
+
+  @@schema("growth")
+}
+
+enum GrowthLeadSource {
+  META_ADS
+  GOOGLE_ADS
+  MANUAL
+
+  @@schema("growth")
+}
+
+model GrowthLead {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  campaignId       String?          @map("campaign_id") @db.Uuid
+  funnelType       GrowthFunnelType @map("funnel_type")
+  source           GrowthLeadSource
+  stage            GrowthLeadStage  @default(RAW)
+  externalLeadId   String?          @map("external_lead_id") @db.VarChar(120)
+  dedupeKey        String           @map("dedupe_key") @db.VarChar(255)
+  fullName         String?          @map("full_name") @db.VarChar(255)
+  phone            String?          @db.VarChar(20)
+  email            String?          @db.VarChar(255)
+  city             String?          @db.VarChar(120)
+  state            String?          @db.VarChar(120)
+  rawPayloadJson   Json             @default("{}") @map("raw_payload_json") @db.JsonB
+  score            Int              @default(0)
+  assignedTo       String?          @map("assigned_to") @db.Uuid
+  notes            String?          @db.Text
+  convertedAt      DateTime?        @map("converted_at")
+  metaCapiSentAt   DateTime?        @map("meta_capi_sent_at")
+  webhookEventId   String?          @map("webhook_event_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  campaign       GrowthCampaign?            @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  qualifications GrowthLeadQualification[]
+  assignments    GrowthLeadAssignment[]
+  stageHistory   GrowthLeadStageHistory[]
+  scoreHistory   GrowthLeadScore[]
+  conversations  GrowthConversation[]
+  voiceSessions  GrowthVoiceSession[]
+
+  @@unique([tenantId, dedupeKey])
+  @@index([tenantId, stage])
+  @@index([tenantId, funnelType])
+  @@index([tenantId, assignedTo])
+  @@index([tenantId, createdAt])
+  @@map("leads")
+  @@schema("growth")
+}
+
+model GrowthLeadQualification {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  leadId      String          @map("lead_id") @db.Uuid
+  templateId  String?         @map("template_id") @db.Uuid
+  answersJson Json            @default("{}") @map("answers_json") @db.JsonB
+  scoreDelta  Int             @default(0) @map("score_delta")
+  actorType   GrowthActorType @map("actor_type")
+  actorId     String?         @map("actor_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  lead     GrowthLead                 @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  template GrowthQualificationTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, leadId])
+  @@map("lead_qualifications")
+  @@schema("growth")
+}
+
+model GrowthLeadScore {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  leadId       String   @map("lead_id") @db.Uuid
+  score        Int
+  breakdownJson Json    @default("{}") @map("breakdown_json") @db.JsonB
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  lead GrowthLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, leadId, createdAt])
+  @@map("lead_scores")
+  @@schema("growth")
+}
+
+model GrowthLeadAssignment {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  leadId     String   @map("lead_id") @db.Uuid
+  assignedTo String   @map("assigned_to") @db.Uuid
+  assignedBy String?  @map("assigned_by") @db.Uuid
+  note       String?  @db.VarChar(500)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  lead GrowthLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, leadId])
+  @@index([tenantId, assignedTo, active])
+  @@map("lead_assignments")
+  @@schema("growth")
+}
+
+model GrowthLeadStageHistory {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @map("tenant_id") @db.Uuid
+  leadId    String           @map("lead_id") @db.Uuid
+  fromStage GrowthLeadStage? @map("from_stage")
+  toStage   GrowthLeadStage  @map("to_stage")
+  actorType GrowthActorType  @map("actor_type")
+  actorId   String?          @map("actor_id") @db.Uuid
+  reason    String?          @db.VarChar(500)
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  lead GrowthLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, leadId])
+  @@map("lead_stage_history")
+  @@schema("growth")
+}
+
+model GrowthQualificationTemplate {
+  id            String           @id @default(uuid()) @db.Uuid
+  tenantId      String           @map("tenant_id") @db.Uuid
+  name          String           @db.VarChar(120)
+  funnelType    GrowthFunnelType @map("funnel_type")
+  questionsJson Json             @default("[]") @map("questions_json") @db.JsonB
+  active        Boolean          @default(true)
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  qualifications GrowthLeadQualification[]
+
+  @@index([tenantId, funnelType, active])
+  @@map("qualification_templates")
+  @@schema("growth")
+}
+
+model GrowthRoutingRule {
+  id             String            @id @default(uuid()) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  name           String            @db.VarChar(120)
+  funnelType     GrowthFunnelType? @map("funnel_type")
+  minScore       Int?              @map("min_score")
+  stage          GrowthLeadStage?
+  assignToUserId String            @map("assign_to_user_id") @db.Uuid
+  priority       Int               @default(0)
+  active         Boolean           @default(true)
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  @@index([tenantId, active, priority])
+  @@map("routing_rules")
+  @@schema("growth")
+}
+
+enum GrowthConversationStatus {
+  OPEN
+  CLOSED
+  OPTED_OUT
+  HANDOFF
+
+  @@schema("growth")
+}
+
+enum GrowthMessageDirection {
+  INBOUND
+  OUTBOUND
+
+  @@schema("growth")
+}
+
+enum GrowthMessageStatus {
+  PENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+
+  @@schema("growth")
+}
+
+model GrowthConversation {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  tenantId           String                   @map("tenant_id") @db.Uuid
+  leadId             String?                  @map("lead_id") @db.Uuid
+  phone              String                   @db.VarChar(20)
+  contactName        String?                  @map("contact_name") @db.VarChar(255)
+  status             GrowthConversationStatus @default(OPEN)
+  optedOut           Boolean                  @default(false) @map("opted_out")
+  handoffToUserId    String?                  @map("handoff_to_user_id") @db.Uuid
+  lastMessageAt      DateTime?                @map("last_message_at")
+  lastMessagePreview String?                  @map("last_message_preview") @db.VarChar(500)
+  unreadCount        Int                      @default(0) @map("unread_count")
+  metadataJson       Json                     @default("{}") @map("metadata_json") @db.JsonB
+  createdAt          DateTime                 @default(now()) @map("created_at")
+  updatedAt          DateTime                 @updatedAt @map("updated_at")
+
+  lead     GrowthLead?      @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  messages GrowthMessage[]
+
+  @@unique([tenantId, phone])
+  @@index([tenantId, status, lastMessageAt])
+  @@map("conversations")
+  @@schema("growth")
+}
+
+model GrowthMessage {
+  id                String                 @id @default(uuid()) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  conversationId    String                 @map("conversation_id") @db.Uuid
+  direction         GrowthMessageDirection
+  body              String                 @db.Text
+  messageType       String                 @default("text") @map("message_type") @db.VarChar(30)
+  templateKey       String?                @map("template_key") @db.VarChar(80)
+  templateParamsJson Json?                 @map("template_params_json") @db.JsonB
+  externalMessageId String?                @map("external_message_id") @db.VarChar(120)
+  status            GrowthMessageStatus    @default(PENDING)
+  statusUpdatedAt   DateTime?              @map("status_updated_at")
+  sentByUserId      String?                @map("sent_by_user_id") @db.Uuid
+  errorMessage      String?                @map("error_message") @db.VarChar(500)
+  createdAt         DateTime               @default(now()) @map("created_at")
+
+  conversation GrowthConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, conversationId, createdAt])
+  @@map("messages")
+  @@schema("growth")
+}
+
+model GrowthWhatsAppTemplate {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String   @db.VarChar(80)
+  name      String   @db.VarChar(120)
+  language  String   @default("en") @db.VarChar(10)
+  body      String   @db.Text
+  category  String   @default("UTILITY") @db.VarChar(30)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, key])
+  @@map("whatsapp_templates")
+  @@schema("growth")
+}
+
+enum GrowthAiRecommendationType {
+  CAMPAIGN_PLAN
+  AD_COPY
+  LEAD_CLASSIFY
+  COPILOT_REPLY
+  COPILOT_ACTION
+  BUDGET_RECOMMENDATION
+
+  @@schema("growth")
+}
+
+enum GrowthAiRecommendationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  APPLIED
+  EXPIRED
+
+  @@schema("growth")
+}
+
+model GrowthAiRecommendation {
+  id                  String                       @id @default(uuid()) @db.Uuid
+  tenantId            String                       @map("tenant_id") @db.Uuid
+  type                GrowthAiRecommendationType
+  status              GrowthAiRecommendationStatus @default(PENDING)
+  title               String                       @db.VarChar(255)
+  summary             String                       @db.Text
+  payloadJson         Json                         @default("{}") @map("payload_json") @db.JsonB
+  correlationId       String                       @map("correlation_id") @db.VarChar(64)
+  actorType           GrowthActorType              @default(AI) @map("actor_type")
+  requestedByUserId   String?                      @map("requested_by_user_id") @db.Uuid
+  relatedEntityType   String?                      @map("related_entity_type") @db.VarChar(60)
+  relatedEntityId     String?                      @map("related_entity_id") @db.Uuid
+  requiresApproval    Boolean                      @default(true) @map("requires_approval")
+  appliedAt           DateTime?                    @map("applied_at")
+  createdAt           DateTime                     @default(now()) @map("created_at")
+  updatedAt           DateTime                     @updatedAt @map("updated_at")
+
+  approvals GrowthAiApproval[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, type, createdAt])
+  @@map("ai_recommendations")
+  @@schema("growth")
+}
+
+model GrowthAiApproval {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  recommendationId  String   @map("recommendation_id") @db.Uuid
+  decidedByUserId   String   @map("decided_by_user_id") @db.Uuid
+  decision          String   @db.VarChar(20)
+  note              String?  @db.VarChar(500)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  recommendation GrowthAiRecommendation @relation(fields: [recommendationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, recommendationId])
+  @@map("ai_approvals")
+  @@schema("growth")
+}
+
+model GrowthAiUsageMeter {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  userId        String?  @map("user_id") @db.Uuid
+  actionType    String   @map("action_type") @db.VarChar(60)
+  units         Int      @default(1)
+  correlationId String?  @map("correlation_id") @db.VarChar(64)
+  metadataJson  Json     @default("{}") @map("metadata_json") @db.JsonB
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, actionType])
+  @@map("ai_usage_meters")
+  @@schema("growth")
+}
+
+enum GrowthVoiceSessionStatus {
+  INIT
+  ACTIVE
+  ENDED
+  FAILED
+
+  @@schema("growth")
+}
+
+enum GrowthVoiceProvider {
+  MOCK
+  OPENAI_REALTIME
+
+  @@schema("growth")
+}
+
+model GrowthVoiceSession {
+  id                String                   @id @default(uuid()) @db.Uuid
+  tenantId          String                   @map("tenant_id") @db.Uuid
+  leadId            String?                  @map("lead_id") @db.Uuid
+  agentUserId       String?                  @map("agent_user_id") @db.Uuid
+  status            GrowthVoiceSessionStatus @default(INIT)
+  provider          GrowthVoiceProvider      @default(MOCK)
+  consentRecorded   Boolean                  @default(false) @map("consent_recorded")
+  durationSeconds   Int                      @default(0) @map("duration_seconds")
+  externalSessionId String?                  @map("external_session_id") @db.VarChar(120)
+  needsHandoff      Boolean                  @default(false) @map("needs_handoff")
+  correlationId     String                   @map("correlation_id") @db.VarChar(64)
+  startedAt         DateTime?                @map("started_at")
+  endedAt           DateTime?                @map("ended_at")
+  createdAt         DateTime                 @default(now()) @map("created_at")
+  updatedAt         DateTime                 @updatedAt @map("updated_at")
+
+  lead         GrowthLead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  transcripts  GrowthVoiceTranscript[]
+  summary      GrowthVoiceSummary?
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, leadId])
+  @@map("voice_sessions")
+  @@schema("growth")
+}
+
+model GrowthVoiceTranscript {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  sessionId  String   @map("session_id") @db.Uuid
+  speaker    String   @db.VarChar(20)
+  text       String   @db.Text
+  sequenceNo Int      @map("sequence_no")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  session GrowthVoiceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, sequenceNo])
+  @@map("voice_transcripts")
+  @@schema("growth")
+}
+
+model GrowthVoiceSummary {
+  id             String            @id @default(uuid()) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  sessionId      String            @unique @map("session_id") @db.Uuid
+  summaryText    String            @map("summary_text") @db.Text
+  structuredJson Json              @default("{}") @map("structured_json") @db.JsonB
+  suggestedStage GrowthLeadStage?  @map("suggested_stage")
+  appliedToLead  Boolean           @default(false) @map("applied_to_lead")
+  appliedAt      DateTime?         @map("applied_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  session GrowthVoiceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("voice_summaries")
+  @@schema("growth")
+}
+
+enum GrowthUsageEventType {
+  LEAD_VALID
+  LEAD_QUALIFIED
+  VOICE_MINUTE
+  CREATIVE_GENERATED
+  CAMPAIGN_MANAGED
+
+  @@schema("growth")
+}
+
+enum GrowthInvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+
+  @@schema("growth")
+}
+
+model GrowthBillingPlanRate {
+  id         String               @id @default(uuid()) @db.Uuid
+  tenantId   String               @map("tenant_id") @db.Uuid
+  eventType  GrowthUsageEventType @map("event_type")
+  unitAmount Decimal              @map("unit_amount") @db.Decimal(14, 2)
+  currency   String               @default("INR") @db.VarChar(3)
+  createdAt  DateTime             @default(now()) @map("created_at")
+  updatedAt  DateTime             @updatedAt @map("updated_at")
+
+  @@unique([tenantId, eventType])
+  @@map("billing_plan_rates")
+  @@schema("growth")
+}
+
+model GrowthUsageEvent {
+  id            String               @id @default(uuid()) @db.Uuid
+  tenantId      String               @map("tenant_id") @db.Uuid
+  eventType     GrowthUsageEventType @map("event_type")
+  units         Int                  @default(1)
+  unitAmount    Decimal              @map("unit_amount") @db.Decimal(14, 2)
+  amount        Decimal              @db.Decimal(14, 2)
+  currency      String               @default("INR") @db.VarChar(3)
+  dedupeKey     String               @map("dedupe_key") @db.VarChar(255)
+  entityType    String?              @map("entity_type") @db.VarChar(60)
+  entityId      String?              @map("entity_id") @db.Uuid
+  metadataJson  Json                 @default("{}") @map("metadata_json") @db.JsonB
+  invoiceLineId String?              @map("invoice_line_id") @db.Uuid
+  recordedAt    DateTime             @default(now()) @map("recorded_at")
+
+  @@unique([tenantId, dedupeKey])
+  @@index([tenantId, recordedAt])
+  @@index([tenantId, eventType])
+  @@index([tenantId, invoiceLineId])
+  @@map("usage_events")
+  @@schema("growth")
+}
+
+model GrowthInvoice {
+  id           String              @id @default(uuid()) @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
+  invoiceNo    String              @map("invoice_no") @db.VarChar(40)
+  billingMonth String              @map("billing_month") @db.VarChar(7)
+  status       GrowthInvoiceStatus @default(DRAFT)
+  subtotal     Decimal             @db.Decimal(14, 2)
+  taxPercent   Decimal             @default(18) @map("tax_percent") @db.Decimal(5, 2)
+  taxAmount    Decimal             @map("tax_amount") @db.Decimal(14, 2)
+  totalAmount  Decimal             @map("total_amount") @db.Decimal(14, 2)
+  currency     String              @default("INR") @db.VarChar(3)
+  issuedAt     DateTime?           @map("issued_at")
+  paidAt       DateTime?           @map("paid_at")
+  notes        String?             @db.Text
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+
+  lines GrowthInvoiceLine[]
+
+  @@unique([tenantId, invoiceNo])
+  @@unique([tenantId, billingMonth])
+  @@index([tenantId, billingMonth])
+  @@map("invoices")
+  @@schema("growth")
+}
+
+model GrowthInvoiceLine {
+  id           String               @id @default(uuid()) @db.Uuid
+  tenantId     String               @map("tenant_id") @db.Uuid
+  invoiceId    String               @map("invoice_id") @db.Uuid
+  eventType    GrowthUsageEventType @map("event_type")
+  description  String               @db.VarChar(255)
+  quantity     Int                  @default(1)
+  unitAmount   Decimal              @map("unit_amount") @db.Decimal(14, 2)
+  lineTotal    Decimal              @map("line_total") @db.Decimal(14, 2)
+  usageEventId String?              @map("usage_event_id") @db.Uuid
+  createdAt    DateTime             @default(now()) @map("created_at")
+
+  invoice GrowthInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@map("invoice_lines")
+  @@schema("growth")
+}

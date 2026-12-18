@@ -1,0 +1,17 @@
+-- One-off: remove duplicate COUNTER_SETTLEMENT when SALE_RECEIPT lines already sum to the same shift cash.
+-- Run only after backup. Identify session id from handover UI / manufacture.retail_branch_counter_sessions.
+--
+-- Example pattern (replace :session_id and verify amounts):
+-- SELECT id, amount, narration, source_type FROM manufacture.cash_book_entries
+--   WHERE source_id = ':session_id' OR source_type = 'SALE_RECEIPT' ...;
+--
+-- DELETE duplicate lump line (keep itemized sale receipts):
+-- DELETE FROM manufacture.cash_book_entries
+-- WHERE source_type = 'COUNTER_SETTLEMENT' AND source_id = ':session_id'
+--   AND amount = 800
+--   AND EXISTS (
+--     SELECT 1 FROM manufacture.cash_book_entries e
+--     WHERE e.tenant_id = cash_book_entries.tenant_id
+--       AND e.source_type = 'SALE_RECEIPT'
+--       AND e.entry_date = cash_book_entries.entry_date
+--   );

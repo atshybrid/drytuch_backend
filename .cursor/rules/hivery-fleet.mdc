@@ -1,0 +1,15 @@
+---
+description: Fleet & odometer mobile desk (handoff UI)
+globs: apps/mobile/src/features/fleet-odometer/**,apps/mobile/src/screens/manufacturing/BranchFleet*.tsx
+---
+
+# Fleet & odometer rules
+
+- Source: `apps/mobile/reference/fleet-handoff/` + `hivery-fleet-odometer.html` PNGs (fl1–fl4).
+- Code: `apps/mobile/src/features/fleet-odometer/` (presentational) + `useFleetAdapter.ts` (ONE adapter).
+- White + green palette from `theme.ts` `B`. Amber = pending / missing end. No new colors.
+- Tabs: **Today entry** (per-vehicle start/end, service bar, maintenance) and **Report** (month hero, daily bars, vehicle-wise, day-wise).
+- Past entry dates: view-only (no start/end buttons). Only `todayISO` is editable.
+- Numbers: `fleetStats.ts` only — driven km = end − start when end exists.
+- OCR/save: existing `fleetOdometerTakePhoto`, `fleetOdometerRunOcr`, `fleetOdometerSaveReading` — photo required on save.
+- Do not reintroduce long instruction paragraphs or old flat Paper cards on `BranchFleetScreen`.

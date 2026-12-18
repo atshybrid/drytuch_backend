@@ -1,0 +1,4 @@
+[
+  { "name": "Ravi Kumar", "designation": "Senior Developer", "idNumber": "EMP-2026-0142", "department": "Engineering", "bloodGroup": "B+", "phone": "+91 98765 43210" },
+  { "name": "Lakshmi Prasanna", "designation": "Product Designer", "idNumber": "EMP-2026-0157", "department": "Design", "bloodGroup": "O+", "phone": "+91 99887 66554", "primaryColor": "#0b6b4f", "accentColor": "#facc15" }
+]

@@ -19,6 +19,7 @@ import {
   AddAliasDto,
   GlobalProductVariantDto,
   GlobalProductImageDto,
+  GlobalProductListDto,
 } from './dto/global-product.dto';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 import { RequirePermissions } from '../../../common/decorators/auth.decorator';
@@ -61,8 +62,11 @@ export class GlobalProductController {
 
   @Get()
   @RequirePermissions('catalog.global-product.read')
-  @ApiOperation({ summary: 'List global products' })
-  findAll(@Query() query: PaginationQueryDto) {
+  @ApiOperation({
+    summary: 'List global products',
+    description: 'Optional `industryCode` for industry-wise voice / master catalog.',
+  })
+  findAll(@Query() query: GlobalProductListDto) {
     return this.globalProductService.findAll(query);
   }
 

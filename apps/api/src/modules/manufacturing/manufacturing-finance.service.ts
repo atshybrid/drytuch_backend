@@ -15,13 +15,37 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import {
   mergeFinanceConfig,
+  mergePartnerFinanceTrustBonus,
   parseFinanceConfig,
   parsePartnerFinance,
   partnerKindForScheme,
+  schemeMatchesPartnerKind,
   type MfgFinanceConfig,
   type MfgPartnerFinance,
 } from './manufacturing-finance-config.util';
+import {
+  calculateTieredInterest,
+  computeInterestGst,
+  computeTrustPointsForSettlement,
+  overdueDaysFromDue,
+  rateForOverdueDay,
+  round2 as interestRound2,
+  type InterestTierInput,
+} from './manufacturing-interest.util';
 import { rowsToCsv } from './manufacturing-sales-print.util';
+import { resolveWarehouseOrgContext } from './manufacturing-org-context.util';
+import {
+  computeCashDiscountOnBill,
+  daysSinceBillDate,
+  matchCashDiscountSlab,
+  round2,
+} from './manufacturing-cash-discount.util';
+import {
+  previewBillSettlement,
+  settlementExampleRows,
+  type SettlementPreview,
+} from './manufacturing-settlement.util';
+import { resolveTransactionDateToday } from './manufacturing-date.util';
 
 export type DueReceivablesReportOpts = {
   dueFrom?: string;
@@ -62,6 +86,10 @@ type BillForProgress = {
   /** Taxable value (ex-GST) — used for VALUE_TARGET scheme progress */
   subtotal: Prisma.Decimal;
   grandTotal: Prisma.Decimal;
+  amountPaid?: Prisma.Decimal;
+  balanceDue?: Prisma.Decimal;
+  cashDiscountTaxable?: Prisma.Decimal | null;
+  invoiceSubtotal?: Prisma.Decimal | null;
   lines: Array<{
     tenantProductVariantId: string;
     quantity: Prisma.Decimal;
@@ -85,11 +113,17 @@ export class ManufacturingFinanceService {
     const financeConfig = parseFinanceConfig(settings.financeConfig);
     const interestSlabs = await this.prisma.manufactureInterestSlab.findMany({
       where: { tenantId },
+      include: { tiers: { orderBy: { sortOrder: 'asc' } } },
       orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+    });
+    const cashDiscountSlabs = await this.prisma.manufactureCashDiscountSlab.findMany({
+      where: { tenantId },
+      orderBy: [{ sortOrder: 'asc' }, { maxDays: 'asc' }],
     });
     return {
       financeConfig,
       interestSlabs: interestSlabs.map((s) => this.formatInterestSlab(s)),
+      cashDiscountSlabs: cashDiscountSlabs.map((s) => this.formatCashDiscountSlab(s)),
     };
   }
 
@@ -106,6 +140,7 @@ export class ManufacturingFinanceService {
   async listInterestSlabs(tenantId: string, activeOnly = true) {
     const slabs = await this.prisma.manufactureInterestSlab.findMany({
       where: { tenantId, ...(activeOnly ? { isActive: true } : {}) },
+      include: { tiers: { orderBy: { sortOrder: 'asc' } } },
       orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
     });
     return { slabs: slabs.map((s) => this.formatInterestSlab(s)) };
@@ -117,8 +152,17 @@ export class ManufacturingFinanceService {
       name: string;
       annualRate?: number;
       graceDaysAfterDue?: number;
+      gstApplicable?: boolean;
+      gstRatePercent?: number;
       isDefault?: boolean;
       isActive?: boolean;
+      tiers?: Array<{
+        name: string;
+        fromDays: number;
+        toDays?: number;
+        annualRatePercent: number;
+        sortOrder?: number;
+      }>;
     },
   ) {
     if (dto.isDefault) {
@@ -127,15 +171,32 @@ export class ManufacturingFinanceService {
         data: { isDefault: false },
       });
     }
+    if (dto.tiers?.length) {
+      this.assertNonOverlappingInterestTiers(dto.tiers);
+    }
     const slab = await this.prisma.manufactureInterestSlab.create({
       data: {
         tenantId,
         name: dto.name.trim(),
         annualRate: dto.annualRate ?? 18,
         graceDaysAfterDue: dto.graceDaysAfterDue ?? 0,
+        gstApplicable: dto.gstApplicable !== false,
+        gstRatePercent: dto.gstRatePercent ?? 18,
         isDefault: dto.isDefault === true,
         isActive: dto.isActive !== false,
+        tiers: dto.tiers?.length
+          ? {
+              create: dto.tiers.map((t, i) => ({
+                name: t.name.trim(),
+                fromDays: t.fromDays,
+                toDays: t.toDays ?? null,
+                annualRatePercent: t.annualRatePercent,
+                sortOrder: t.sortOrder ?? i + 1,
+              })),
+            }
+          : undefined,
       },
+      include: { tiers: { orderBy: { sortOrder: 'asc' } } },
     });
     return { slab: this.formatInterestSlab(slab) };
   }
@@ -147,8 +208,17 @@ export class ManufacturingFinanceService {
       name: string;
       annualRate: number;
       graceDaysAfterDue: number;
+      gstApplicable: boolean;
+      gstRatePercent: number;
       isDefault: boolean;
       isActive: boolean;
+      tiers?: Array<{
+        name: string;
+        fromDays: number;
+        toDays?: number;
+        annualRatePercent: number;
+        sortOrder?: number;
+      }>;
     }>,
   ) {
     const existing = await this.prisma.manufactureInterestSlab.findFirst({
@@ -163,17 +233,685 @@ export class ManufacturingFinanceService {
       });
     }
 
+    if (dto.tiers) {
+      this.assertNonOverlappingInterestTiers(dto.tiers);
+      await this.prisma.manufactureInterestSlabTier.deleteMany({ where: { slabId: id } });
+      if (dto.tiers.length) {
+        await this.prisma.manufactureInterestSlabTier.createMany({
+          data: dto.tiers.map((t, i) => ({
+            slabId: id,
+            name: t.name.trim(),
+            fromDays: t.fromDays,
+            toDays: t.toDays ?? null,
+            annualRatePercent: t.annualRatePercent,
+            sortOrder: t.sortOrder ?? i + 1,
+          })),
+        });
+      }
+    }
+
     const slab = await this.prisma.manufactureInterestSlab.update({
       where: { id },
       data: {
         name: dto.name?.trim(),
         annualRate: dto.annualRate,
         graceDaysAfterDue: dto.graceDaysAfterDue,
+        gstApplicable: dto.gstApplicable,
+        gstRatePercent: dto.gstRatePercent,
         isDefault: dto.isDefault,
         isActive: dto.isActive,
       },
+      include: { tiers: { orderBy: { sortOrder: 'asc' } } },
     });
     return { slab: this.formatInterestSlab(slab) };
+  }
+
+  async getPartnerInterestSummary(tenantId: string, partnerId: string) {
+    const partner = await this.prisma.businessPartner.findFirst({
+      where: { id: partnerId, tenantId, deletedAt: null },
+    });
+    if (!partner) throw new NotFoundException('Partner not found');
+
+    const partnerFinance = parsePartnerFinance(partner.customProfile);
+    const settings = await this.requireSettings(tenantId);
+    const financeConfig = parseFinanceConfig(settings.financeConfig);
+    const slab = await this.resolvePartnerSlabRecord(tenantId, partnerFinance);
+    const outstandingInterest = await this.partnerInterestBalance(tenantId, partnerId);
+    const unpostedEstimate = await this.estimateUnpostedInterest(
+      tenantId,
+      partnerId,
+      partnerFinance,
+      financeConfig,
+      slab,
+    );
+
+    const gstRate = slab?.gstApplicable ? Number(slab.gstRatePercent) : 0;
+    const { gstAmount, totalWithGst } = computeInterestGst(
+      outstandingInterest,
+      Boolean(slab?.gstApplicable),
+      gstRate,
+    );
+
+    const recentSettlements = await this.prisma.manufactureInterestSettlement.findMany({
+      where: { tenantId, partnerId },
+      orderBy: { settledAt: 'desc' },
+      take: 5,
+    });
+
+    return {
+      partnerId,
+      interestEnabled: partnerFinance.interestEnabled,
+      slab: slab ? this.formatInterestSlab(slab) : null,
+      postedInterestDue: outstandingInterest,
+      unpostedEstimate,
+      totalInterestDue: interestRound2(outstandingInterest + unpostedEstimate),
+      gstApplicable: Boolean(slab?.gstApplicable),
+      gstRatePercent: gstRate,
+      gstOnPostedDue: gstAmount,
+      totalCollectOnPostedDue: totalWithGst,
+      recentSettlements: recentSettlements.map((s) => ({
+        ...s,
+        interestBefore: Number(s.interestBefore),
+        interestCollected: Number(s.interestCollected),
+        interestWaived: Number(s.interestWaived),
+        gstAmount: Number(s.gstAmount),
+        totalCollected: Number(s.totalCollected),
+      })),
+    };
+  }
+
+  async settlePartnerInterest(
+    tenantId: string,
+    partnerId: string,
+    dto: {
+      interestAmount: number;
+      waiveRemaining?: boolean;
+      waiveAmount?: number;
+      paymentMode?: string;
+      transactionRef?: string;
+      notes?: string;
+    },
+    userId?: string,
+  ) {
+    const partner = await this.prisma.businessPartner.findFirst({
+      where: { id: partnerId, tenantId, deletedAt: null },
+    });
+    if (!partner) throw new NotFoundException('Partner not found');
+
+    const interestBefore = await this.partnerInterestBalance(tenantId, partnerId);
+    if (interestBefore <= 0) {
+      throw new BadRequestException('No outstanding interest to settle');
+    }
+
+    const interestCollected = interestRound2(dto.interestAmount);
+    if (interestCollected <= 0 || interestCollected > interestBefore + 0.02) {
+      throw new BadRequestException('Invalid interest settlement amount');
+    }
+
+    let interestWaived = 0;
+    if (dto.waiveRemaining) {
+      interestWaived = interestRound2(interestBefore - interestCollected);
+    } else if (dto.waiveAmount != null && dto.waiveAmount > 0) {
+      interestWaived = interestRound2(Math.min(dto.waiveAmount, interestBefore - interestCollected));
+    }
+
+    if (interestCollected + interestWaived > interestBefore + 0.02) {
+      throw new BadRequestException('Collect + waive exceeds outstanding interest');
+    }
+
+    const partnerFinance = parsePartnerFinance(partner.customProfile);
+    const slab = await this.resolvePartnerSlabRecord(tenantId, partnerFinance);
+    const gstRate = slab?.gstApplicable ? Number(slab.gstRatePercent) : 0;
+    const { gstAmount, totalWithGst } = computeInterestGst(
+      interestCollected,
+      Boolean(slab?.gstApplicable),
+      gstRate,
+    );
+
+    const trustPoints = computeTrustPointsForSettlement({
+      interestBefore,
+      interestCollected,
+      interestWaived,
+    });
+
+    const receiptNo = await this.nextInterestReceiptNo(tenantId);
+    const settledAt = new Date();
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const settlement = await tx.manufactureInterestSettlement.create({
+        data: {
+          tenantId,
+          partnerId,
+          slabId: slab?.id,
+          receiptNo,
+          interestBefore,
+          interestCollected,
+          interestWaived,
+          gstRatePercent: gstRate,
+          gstAmount,
+          totalCollected: totalWithGst,
+          paymentMode: dto.paymentMode?.trim()?.toUpperCase(),
+          transactionRef: dto.transactionRef?.trim(),
+          trustPointsAwarded: trustPoints,
+          notes: dto.notes?.trim(),
+          settledBy: userId,
+          settledAt,
+        },
+      });
+
+      await this.postLedger(tx, tenantId, partnerId, {
+        entryType: ManufactureLedgerEntryType.INTEREST_RECEIPT,
+        refType: 'INTEREST_SETTLEMENT',
+        refId: settlement.id,
+        refNo: receiptNo,
+        debit: 0,
+        credit: interestCollected,
+        notes: dto.notes?.trim() || 'Interest collected',
+        entryDate: settledAt,
+        createdBy: userId,
+      });
+
+      if (gstAmount > 0) {
+        await this.postLedger(tx, tenantId, partnerId, {
+          entryType: ManufactureLedgerEntryType.INTEREST_GST,
+          refType: 'INTEREST_SETTLEMENT',
+          refId: settlement.id,
+          refNo: receiptNo,
+          debit: 0,
+          credit: gstAmount,
+          notes: `GST @ ${gstRate}% on interest (SAC 997113)`,
+          entryDate: settledAt,
+          createdBy: userId,
+        });
+      }
+
+      if (interestWaived > 0) {
+        await this.postLedger(tx, tenantId, partnerId, {
+          entryType: ManufactureLedgerEntryType.INTEREST_WAIVED,
+          refType: 'INTEREST_SETTLEMENT',
+          refId: settlement.id,
+          refNo: receiptNo,
+          debit: 0,
+          credit: interestWaived,
+          notes: 'Interest waived on settlement',
+          entryDate: settledAt,
+          createdBy: userId,
+        });
+      }
+
+      const outstandingClear = interestRound2(interestCollected + interestWaived + gstAmount);
+      await tx.businessPartner.update({
+        where: { id: partnerId },
+        data: {
+          currentOutstanding: { decrement: outstandingClear },
+          ...(trustPoints > 0
+            ? { customProfile: mergePartnerFinanceTrustBonus(partner.customProfile, trustPoints) }
+            : {}),
+        },
+      });
+
+      return settlement;
+    });
+
+    const remaining = await this.partnerInterestBalance(tenantId, partnerId);
+    return {
+      settlement: {
+        ...result,
+        interestBefore: Number(result.interestBefore),
+        interestCollected: Number(result.interestCollected),
+        interestWaived: Number(result.interestWaived),
+        gstAmount: Number(result.gstAmount),
+        totalCollected: Number(result.totalCollected),
+      },
+      remainingInterest: remaining,
+      trustPointsAwarded: trustPoints,
+    };
+  }
+
+  async listCashDiscountSlabs(tenantId: string, activeOnly = true) {
+    const slabs = await this.prisma.manufactureCashDiscountSlab.findMany({
+      where: { tenantId, ...(activeOnly ? { isActive: true } : {}) },
+      orderBy: [{ sortOrder: 'asc' }, { maxDays: 'asc' }],
+    });
+    return { slabs: slabs.map((s) => this.formatCashDiscountSlab(s)) };
+  }
+
+  async createCashDiscountSlab(
+    tenantId: string,
+    dto: {
+      name: string;
+      planId?: string;
+      maxDays: number;
+      discountPercent: number;
+      sortOrder?: number;
+      isActive?: boolean;
+    },
+  ) {
+    const planId = dto.planId ?? (await this.resolveDefaultPlanId(tenantId));
+    await this.assertUniqueCashDiscountDays(tenantId, planId, dto.maxDays);
+    const slab = await this.prisma.manufactureCashDiscountSlab.create({
+      data: {
+        tenantId,
+        planId,
+        name: dto.name.trim(),
+        maxDays: dto.maxDays,
+        discountPercent: dto.discountPercent,
+        sortOrder: dto.sortOrder ?? dto.maxDays,
+        isActive: dto.isActive !== false,
+      },
+    });
+    return { slab: this.formatCashDiscountSlab(slab) };
+  }
+
+  async updateCashDiscountSlab(
+    tenantId: string,
+    id: string,
+    dto: Partial<{
+      name: string;
+      planId: string | null;
+      maxDays: number;
+      discountPercent: number;
+      sortOrder: number;
+      isActive: boolean;
+    }>,
+  ) {
+    const existing = await this.prisma.manufactureCashDiscountSlab.findFirst({
+      where: { id, tenantId },
+    });
+    if (!existing) throw new NotFoundException('Cash discount slab not found');
+
+    const nextPlanId = dto.planId !== undefined ? dto.planId : existing.planId;
+    const nextMaxDays = dto.maxDays ?? existing.maxDays;
+    await this.assertUniqueCashDiscountDays(tenantId, nextPlanId, nextMaxDays, id);
+
+    const slab = await this.prisma.manufactureCashDiscountSlab.update({
+      where: { id },
+      data: {
+        name: dto.name?.trim(),
+        planId: dto.planId,
+        maxDays: dto.maxDays,
+        discountPercent: dto.discountPercent,
+        sortOrder: dto.sortOrder,
+        isActive: dto.isActive,
+      },
+    });
+    return { slab: this.formatCashDiscountSlab(slab) };
+  }
+
+  async previewCashDiscountForBill(
+    tenantId: string,
+    billId: string,
+    paymentDate?: string,
+  ) {
+    const bill = await this.prisma.manufactureSupplyBill.findFirst({
+      where: { id: billId, tenantId },
+    });
+    if (!bill) throw new NotFoundException('Supply bill not found');
+    const settings = await this.requireSettings(tenantId);
+    const financeConfig = parseFinanceConfig(settings.financeConfig);
+    const partner = bill.partnerId
+      ? await this.prisma.businessPartner.findFirst({
+          where: { id: bill.partnerId, tenantId, deletedAt: null },
+        })
+      : null;
+    const partnerFinance = partner
+      ? parsePartnerFinance(partner.customProfile)
+      : { interestSlabId: null, interestEnabled: true, dealerKind: null, trustBonusPoints: 0 };
+    const planId = await this.resolvePlanIdForPartner(tenantId, partnerFinance);
+    const slabs = await this.loadActiveCashDiscountSlabs(tenantId, planId);
+    return this.buildCashDiscountPreview(
+      bill,
+      financeConfig,
+      slabs.map((s) => ({
+        name: s.name,
+        maxDays: s.maxDays,
+        discountPercent: Number(s.discountPercent),
+      })),
+      resolveTransactionDateToday(paymentDate),
+    );
+  }
+
+  buildCashDiscountPreview(
+    bill: {
+      billDate: Date;
+      subtotal: Prisma.Decimal;
+      taxAmount: Prisma.Decimal;
+      grandTotal: Prisma.Decimal;
+      balanceDue: Prisma.Decimal;
+      amountPaid: Prisma.Decimal;
+      gstInvoiceId: string | null;
+      cashDiscountTotal: Prisma.Decimal;
+      status: ManufactureSupplyBillStatus;
+    },
+    financeConfig: MfgFinanceConfig,
+    slabs: Array<{ maxDays: number; discountPercent: number; name: string }>,
+    paymentDate: Date,
+  ) {
+    const balanceDue = Number(bill.balanceDue);
+    const amountPaid = Number(bill.amountPaid);
+
+    if (!financeConfig.enableCashDiscount) {
+      return { eligible: false, reason: 'disabled' as const };
+    }
+    if (bill.gstInvoiceId) {
+      return { eligible: false, reason: 'already_invoiced' as const };
+    }
+    if (bill.status === ManufactureSupplyBillStatus.CANCELLED) {
+      return { eligible: false, reason: 'cancelled' as const };
+    }
+    if (Number(bill.cashDiscountTotal) > 0) {
+      return { eligible: false, reason: 'already_applied' as const };
+    }
+    if (balanceDue <= 0) {
+      return { eligible: false, reason: 'no_balance' as const };
+    }
+    if (amountPaid > 0.01) {
+      return { eligible: false, reason: 'partial_paid' as const };
+    }
+
+    const days = daysSinceBillDate(bill.billDate, paymentDate);
+    const slabInputs = slabs.map((s) => ({
+      maxDays: s.maxDays,
+      discountPercent: Number(s.discountPercent),
+    }));
+    const matched = matchCashDiscountSlab(slabInputs, days);
+    if (!matched) {
+      return { eligible: false, reason: 'no_slab' as const, daysSinceBill: days };
+    }
+
+    const slabMeta = slabs.find((s) => s.maxDays === matched.maxDays) ?? null;
+    const discount = computeCashDiscountOnBill(
+      {
+        subtotal: Number(bill.subtotal),
+        taxAmount: Number(bill.taxAmount),
+        grandTotal: Number(bill.grandTotal),
+      },
+      matched.discountPercent,
+    );
+    const netCollect = round2(balanceDue - discount.cashDiscountTotal);
+
+    return {
+      eligible: true,
+      daysSinceBill: days,
+      slabName: slabMeta?.name ?? `Within ${matched.maxDays} days`,
+      maxDays: matched.maxDays,
+      discountPercent: matched.discountPercent,
+      discount,
+      balanceDue,
+      netCollect,
+    };
+  }
+
+  async previewSettlementForBill(
+    tenantId: string,
+    billId: string,
+    paymentDate?: string,
+  ): Promise<SettlementPreview & { cashDiscount?: Awaited<ReturnType<ManufacturingFinanceService['buildCashDiscountPreview']>> | Record<string, unknown> }> {
+    const bill = await this.prisma.manufactureSupplyBill.findFirst({
+      where: { id: billId, tenantId },
+    });
+    if (!bill) throw new NotFoundException('Supply bill not found');
+
+    const settings = await this.requireSettings(tenantId);
+    const financeConfig = parseFinanceConfig(settings.financeConfig);
+    const payDate = resolveTransactionDateToday(paymentDate);
+
+    const partner = bill.partnerId
+      ? await this.prisma.businessPartner.findFirst({
+          where: { id: bill.partnerId, tenantId, deletedAt: null },
+        })
+      : null;
+    const partnerFinance = partner
+      ? parsePartnerFinance(partner.customProfile)
+      : { interestSlabId: null, interestEnabled: true, dealerKind: null, trustBonusPoints: 0 };
+
+    const planId = await this.resolvePlanIdForPartner(tenantId, partnerFinance);
+    const slabs = await this.loadActiveCashDiscountSlabs(tenantId, planId);
+    const slabInputs = slabs.map((s) => ({
+      maxDays: s.maxDays,
+      discountPercent: Number(s.discountPercent),
+    }));
+    const slabNames = slabs.map((s) => ({ maxDays: s.maxDays, name: s.name }));
+
+    const annualRate = await this.resolveAnnualRate(tenantId, partnerFinance, financeConfig);
+    const interestSlab = await this.resolvePartnerSlabRecord(tenantId, partnerFinance);
+    const tiers: InterestTierInput[] =
+      interestSlab?.tiers?.map((t) => ({
+        fromDays: t.fromDays,
+        toDays: t.toDays,
+        annualRatePercent: Number(t.annualRatePercent),
+      })) ?? [];
+
+    const settlement = previewBillSettlement({
+      bill: {
+        subtotal: Number(bill.subtotal),
+        taxAmount: Number(bill.taxAmount),
+        grandTotal: Number(bill.grandTotal),
+        balanceDue: Number(bill.balanceDue),
+        billDate: bill.billDate,
+      },
+      paymentDate: payDate,
+      cashDiscountSlabs: slabInputs,
+      slabNames,
+      enableCashDiscount:
+        financeConfig.enableCashDiscount &&
+        !bill.gstInvoiceId &&
+        bill.status !== ManufactureSupplyBillStatus.CANCELLED &&
+        Number(bill.cashDiscountTotal) <= 0 &&
+        Number(bill.amountPaid) <= 0.01,
+      enableOverdueInterest:
+        financeConfig.enableOverdueInterest && partnerFinance.interestEnabled,
+      annualRatePercent: annualRate,
+      interestTiers: tiers,
+    });
+
+    const cashDiscount =
+      settlement.mode === 'discount'
+        ? this.buildCashDiscountPreview(
+            bill,
+            financeConfig,
+            slabs.map((s) => ({
+              name: s.name,
+              maxDays: s.maxDays,
+              discountPercent: Number(s.discountPercent),
+            })),
+            payDate,
+          )
+        : undefined;
+
+    return { ...settlement, cashDiscount };
+  }
+
+  async buildSettlementExample(tenantId: string, amount = 100_000, planId?: string) {
+    const settings = await this.requireSettings(tenantId);
+    const financeConfig = parseFinanceConfig(settings.financeConfig);
+    const resolvedPlanId = planId ?? (await this.resolveDefaultPlanId(tenantId));
+    const slabs = await this.loadActiveCashDiscountSlabs(tenantId, resolvedPlanId);
+    const slabInputs = slabs.map((s) => ({
+      maxDays: s.maxDays,
+      discountPercent: Number(s.discountPercent),
+    }));
+    const defaultSlab = resolvedPlanId
+      ? await this.prisma.manufactureInterestSlab.findFirst({
+          where: { id: resolvedPlanId, tenantId, isActive: true },
+          include: { tiers: { orderBy: { sortOrder: 'asc' } } },
+        })
+      : await this.prisma.manufactureInterestSlab.findFirst({
+          where: { tenantId, isActive: true, isDefault: true },
+          include: { tiers: { orderBy: { sortOrder: 'asc' } } },
+        });
+    const tiers: InterestTierInput[] =
+      defaultSlab?.tiers?.map((t) => ({
+        fromDays: t.fromDays,
+        toDays: t.toDays,
+        annualRatePercent: Number(t.annualRatePercent),
+      })) ?? [];
+
+    return {
+      amount,
+      annualRatePercent: defaultSlab
+        ? Number(defaultSlab.annualRate)
+        : financeConfig.defaultAnnualRate,
+      rows: settlementExampleRows(
+        amount,
+        slabInputs.length ? slabInputs : [
+          { maxDays: 7, discountPercent: 3 },
+          { maxDays: 15, discountPercent: 2.5 },
+          { maxDays: 30, discountPercent: 1 },
+        ],
+        defaultSlab ? Number(defaultSlab.annualRate) : financeConfig.defaultAnnualRate,
+        tiers,
+      ),
+    };
+  }
+
+  async persistCashDiscountSettlement(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    bill: {
+      id: string;
+      billNo: string;
+      partnerId: string;
+      lines: Array<{
+        id: string;
+        taxableAmount: Prisma.Decimal;
+        taxAmount: Prisma.Decimal;
+        lineTotal: Prisma.Decimal;
+        rate: Prisma.Decimal;
+        quantity: Prisma.Decimal;
+      }>;
+    },
+    discount: ReturnType<typeof computeCashDiscountOnBill>,
+    slabName: string,
+    paymentDate: Date,
+    userId?: string,
+  ) {
+    const pct = discount.discountPercent / 100;
+    for (const line of bill.lines) {
+      const taxable = Number(line.taxableAmount);
+      const tax = Number(line.taxAmount);
+      const total = Number(line.lineTotal);
+      const qty = Number(line.quantity);
+      const newTaxable = round2(taxable * (1 - pct));
+      const newTax = round2(tax * (1 - pct));
+      const newTotal = round2(total * (1 - pct));
+      const newRate = qty > 0 ? round2(newTaxable / qty) : Number(line.rate);
+      await tx.manufactureSupplyBillLine.update({
+        where: { id: line.id },
+        data: {
+          taxableAmount: newTaxable,
+          taxAmount: newTax,
+          lineTotal: newTotal,
+          rate: newRate,
+        },
+      });
+    }
+
+    await tx.manufactureSupplyBill.update({
+      where: { id: bill.id },
+      data: {
+        cashDiscountPercent: discount.discountPercent,
+        cashDiscountTaxable: discount.cashDiscountTaxable,
+        cashDiscountTax: discount.cashDiscountTax,
+        cashDiscountTotal: discount.cashDiscountTotal,
+        invoiceSubtotal: discount.invoiceSubtotal,
+        invoiceTaxAmount: discount.invoiceTaxAmount,
+        invoiceGrandTotal: discount.invoiceGrandTotal,
+        cashDiscountAppliedAt: paymentDate,
+      },
+    });
+
+    const billRow = await tx.manufactureSupplyBill.findFirst({
+      where: { id: bill.id, tenantId },
+      select: { legalEntityId: true, businessUnitId: true, warehouseId: true },
+    });
+    let legalEntityId = billRow?.legalEntityId ?? null;
+    let businessUnitId = billRow?.businessUnitId ?? null;
+    if (!legalEntityId && billRow?.warehouseId) {
+      const org = await resolveWarehouseOrgContext(tx, tenantId, billRow.warehouseId);
+      legalEntityId = org?.legalEntityId ?? null;
+      businessUnitId = org?.businessUnitId ?? null;
+    }
+    await this.postLedger(tx, tenantId, bill.partnerId, {
+      entryType: ManufactureLedgerEntryType.CASH_DISCOUNT,
+      refType: 'SUPPLY_BILL',
+      refId: bill.id,
+      refNo: bill.billNo,
+      debit: 0,
+      credit: discount.cashDiscountTotal,
+      notes: `Early payment discount ${discount.discountPercent}% · ${slabName}`,
+      entryDate: paymentDate,
+      createdBy: userId,
+      legalEntityId,
+      businessUnitId,
+    });
+
+    const cnNo = await this.nextCreditNoteNo(tenantId, tx);
+    const cn = await tx.manufactureCreditNote.create({
+      data: {
+        tenantId,
+        cnNo,
+        partnerId: bill.partnerId,
+        amount: discount.cashDiscountTotal,
+        balanceRemaining: 0,
+        status: ManufactureCreditNoteStatus.FULLY_USED,
+        validUntil: paymentDate,
+        rewardKind: 'EARLY_PAYMENT_DISCOUNT',
+        sourceBillIds: [bill.id],
+        gstBreakup: {
+          rewardKind: 'EARLY_PAYMENT_DISCOUNT',
+          note: 'Early payment discount — GST adjusted on tax invoice',
+        },
+        notes: `Early payment discount ${discount.discountPercent}% · ${slabName} · bill ${bill.billNo}`,
+        createdBy: userId,
+      },
+    });
+    await tx.manufactureCreditNoteApplication.create({
+      data: {
+        tenantId,
+        creditNoteId: cn.id,
+        supplyBillId: bill.id,
+        amount: discount.cashDiscountTotal,
+        createdBy: userId,
+      },
+    });
+  }
+
+  private async resolveDefaultPlanId(tenantId: string) {
+    const slab = await this.prisma.manufactureInterestSlab.findFirst({
+      where: { tenantId, isActive: true, isDefault: true },
+      select: { id: true },
+    });
+    return slab?.id ?? null;
+  }
+
+  private async resolvePlanIdForPartner(tenantId: string, partnerFinance: MfgPartnerFinance) {
+    if (partnerFinance.interestSlabId) {
+      const slab = await this.prisma.manufactureInterestSlab.findFirst({
+        where: { id: partnerFinance.interestSlabId, tenantId, isActive: true },
+        select: { id: true },
+      });
+      if (slab) return slab.id;
+    }
+    return this.resolveDefaultPlanId(tenantId);
+  }
+
+  private async loadActiveCashDiscountSlabs(tenantId: string, planId?: string | null) {
+    const resolvedPlanId = planId ?? (await this.resolveDefaultPlanId(tenantId));
+    if (!resolvedPlanId) {
+      return this.prisma.manufactureCashDiscountSlab.findMany({
+        where: { tenantId, isActive: true, planId: null },
+        orderBy: [{ sortOrder: 'asc' }, { maxDays: 'asc' }],
+      });
+    }
+    return this.prisma.manufactureCashDiscountSlab.findMany({
+      where: {
+        tenantId,
+        isActive: true,
+        OR: [{ planId: resolvedPlanId }, { planId: null }],
+      },
+      orderBy: [{ sortOrder: 'asc' }, { maxDays: 'asc' }],
+    });
   }
 
   async getPartnerSalesSummary(tenantId: string, partnerId: string) {
@@ -207,6 +945,7 @@ export class ManufacturingFinanceService {
     const creditLimit = Number(partner.creditLimit);
 
     let openCreditNoteBalance = 0;
+    let availableSchemeReward = 0;
     try {
       const creditNotes = await this.prisma.manufactureCreditNote.findMany({
         where: {
@@ -224,25 +963,28 @@ export class ManufacturingFinanceService {
         (s, cn) => s + Number(cn.balanceRemaining),
         0,
       );
+      availableSchemeReward = creditNotes
+        .filter((cn) => cn.schemeId != null)
+        .reduce((s, cn) => s + Number(cn.balanceRemaining), 0);
     } catch {
       openCreditNoteBalance = 0;
+      availableSchemeReward = 0;
     }
 
-    const interestDueEstimate = financeConfig.enableOverdueInterest
-      ? overdueBills.reduce(
-          (s, bill) =>
-            s +
-            this.estimateDailyInterest(
-              Number(bill.balanceDue),
-              annualRate,
-              bill.dueDate,
-              partnerFinance,
-              financeConfig,
-              today,
-            ),
-          0,
+    const slab = await this.resolvePartnerSlabRecord(tenantId, partnerFinance);
+    const postedInterest = financeConfig.enableOverdueInterest
+      ? await this.partnerInterestBalance(tenantId, partnerId)
+      : 0;
+    const unpostedInterest = financeConfig.enableOverdueInterest
+      ? await this.estimateUnpostedInterest(
+          tenantId,
+          partnerId,
+          partnerFinance,
+          financeConfig,
+          slab,
         )
       : 0;
+    const interestDueEstimate = interestRound2(postedInterest + unpostedInterest);
 
     return {
       partnerId,
@@ -253,7 +995,7 @@ export class ManufacturingFinanceService {
       availableCredit: Math.max(0, creditLimit - outstanding),
       creditLimit,
       openCreditNoteBalance: this.round2(openCreditNoteBalance),
-      availableSchemeReward: this.round2(openCreditNoteBalance),
+      availableSchemeReward: this.round2(availableSchemeReward),
       interestDueEstimate: this.round2(interestDueEstimate),
       partnerFinance,
       annualRate,
@@ -289,7 +1031,7 @@ export class ManufacturingFinanceService {
     });
 
     const partnerCache = new Map<string, MfgPartnerFinance>();
-    const rateCache = new Map<string, number>();
+    const slabCache = new Map<string, Awaited<ReturnType<typeof this.resolvePartnerSlabRecord>>>();
     const posted: Array<{
       billId: string;
       billNo: string;
@@ -319,13 +1061,21 @@ export class ManufacturingFinanceService {
         continue;
       }
 
-      let annualRate = rateCache.get(bill.partnerId);
-      if (annualRate == null) {
-        annualRate = await this.resolveAnnualRate(tenantId, partnerFinance, financeConfig);
-        rateCache.set(bill.partnerId, annualRate);
+      let slab = slabCache.get(bill.partnerId);
+      if (!slab) {
+        slab = await this.resolvePartnerSlabRecord(tenantId, partnerFinance);
+        slabCache.set(bill.partnerId, slab);
       }
+      const annualRate = slab
+        ? Number(slab.annualRate)
+        : await this.resolveAnnualRate(tenantId, partnerFinance, financeConfig);
+      const graceDays = slab?.graceDaysAfterDue ?? await this.resolveGraceDays(tenantId, partnerFinance, financeConfig);
+      const tiers: InterestTierInput[] = (slab?.tiers ?? []).map((t) => ({
+        fromDays: t.fromDays,
+        toDays: t.toDays,
+        annualRatePercent: Number(t.annualRatePercent),
+      }));
 
-      const graceDays = await this.resolveGraceDays(tenantId, partnerFinance, financeConfig);
       const interestStart = this.addDays(this.startOfDay(bill.dueDate), graceDays + 1);
       if (asOf < interestStart) {
         skipped += 1;
@@ -353,12 +1103,26 @@ export class ManufacturingFinanceService {
 
       const daysCharged =
         Math.floor((asOf.getTime() - chargeFrom.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-      const dailyRate = annualRate / 100 / 365;
-      const amount = this.round2(Number(bill.balanceDue) * dailyRate * daysCharged);
+      const amount = tiers.length
+        ? calculateTieredInterest(
+            Number(bill.balanceDue),
+            bill.dueDate,
+            graceDays,
+            chargeFrom,
+            asOf,
+            tiers,
+            annualRate,
+          )
+        : this.round2(Number(bill.balanceDue) * (annualRate / 100 / 365) * daysCharged);
       if (amount < financeConfig.minInterestAmount) {
         skipped += 1;
         continue;
       }
+
+      const odToday = overdueDaysFromDue(bill.dueDate, graceDays, asOf);
+      const tierRate = tiers.length
+        ? rateForOverdueDay(tiers, odToday, annualRate)
+        : annualRate;
 
       await this.prisma.$transaction(async (tx) => {
         await this.postLedger(tx, tenantId, bill.partnerId!, {
@@ -368,7 +1132,9 @@ export class ManufacturingFinanceService {
           refNo: bill.billNo,
           debit: amount,
           credit: 0,
-          notes: `Overdue interest @ ${annualRate}% p.a. for ${daysCharged} day(s)`,
+          notes: tiers.length
+            ? `Overdue interest (tier @ ${tierRate}% p.a.) · ${daysCharged} day(s)`
+            : `Overdue interest @ ${annualRate}% p.a. for ${daysCharged} day(s)`,
           entryDate: asOf,
           createdBy: userId,
         });
@@ -833,9 +1599,7 @@ export class ManufacturingFinanceService {
     const activeSchemes = schemes.filter((scheme) => {
       if (scheme.validFrom && this.startOfDay(scheme.validFrom) > today) return false;
       if (scheme.validTo && this.startOfDay(scheme.validTo) < today) return false;
-      if (!scheme.partnerKinds.length) return true;
-      if (!partnerKind) return false;
-      return scheme.partnerKinds.includes(partnerKind);
+      return schemeMatchesPartnerKind(scheme.partnerKinds, partnerKind);
     });
     if (!activeSchemes.length) return lines;
 
@@ -854,27 +1618,48 @@ export class ManufacturingFinanceService {
       .filter(Boolean) as string[];
     const defaultVariantByProduct = await this.defaultVariantsForProducts(tenantId, freeProductIds);
 
-    const output: SchemeBillLineInput[] = [];
-    const addedFreeKeys = new Set<string>();
+    const output: SchemeBillLineInput[] = paidLines.map((line) => ({
+      ...line,
+      freeQty: 0,
+      freeItemSchemeId: line.freeItemSchemeId ?? null,
+    }));
+
+    /** Aggregate qualifying qty per scheme across all paid lines (buy 12 get 2 × N sets). */
+    const schemeTotals = new Map<
+      string,
+      { scheme: (typeof activeSchemes)[number]; totalPaidQty: number; sampleLine: SchemeBillLineInput }
+    >();
 
     for (const line of paidLines) {
-      output.push({ ...line, freeQty: 0, freeItemSchemeId: line.freeItemSchemeId ?? null });
-
       const productId = variantToProduct.get(line.tenantProductVariantId);
       const scheme = activeSchemes.find((s) =>
         this.lineMatchesFreeItemScheme(line.tenantProductVariantId, productId, s),
       );
       if (!scheme) continue;
 
+      const paidQty = this.schemeQualifyingQty(line);
+      if (paidQty <= 0) continue;
+
+      const prev = schemeTotals.get(scheme.id);
+      if (prev) {
+        prev.totalPaidQty += paidQty;
+      } else {
+        schemeTotals.set(scheme.id, { scheme, totalPaidQty: paidQty, sampleLine: line });
+      }
+    }
+
+    const addedFreeKeys = new Set<string>();
+
+    for (const { scheme, totalPaidQty, sampleLine } of schemeTotals.values()) {
       const buyQty = Number(scheme.buyQty);
       const freePerSet = Number(scheme.freeQty);
-      const sets = Math.floor(line.quantity / buyQty);
+      const sets = Math.floor(totalPaidQty / buyQty);
       const freeQty = sets * freePerSet;
       if (freeQty <= 0) continue;
 
       const freeVariantId = this.resolveFreeVariantId(
         scheme,
-        line.tenantProductVariantId,
+        sampleLine.tenantProductVariantId,
         defaultVariantByProduct,
       );
       if (!freeVariantId) continue;
@@ -894,13 +1679,15 @@ export class ManufacturingFinanceService {
       output.push({
         tenantProductVariantId: freeVariantId,
         quantity: freeQty,
-        uom: line.uom,
-        billingUnit: line.billingUnit,
-        unitsPerCase: line.unitsPerCase,
+        uom: 'PCS',
+        billingUnit: 'PCS',
+        unitsPerCase: sampleLine.unitsPerCase,
         rate: 0,
         isFree: true,
         freeItemSchemeId: scheme.id,
-        productName: line.productName ? `${line.productName} (free qty scheme)` : undefined,
+        productName: sampleLine.productName
+          ? `${sampleLine.productName} (free qty scheme)`
+          : undefined,
       });
     }
 
@@ -1009,6 +1796,37 @@ export class ManufacturingFinanceService {
     };
   }
 
+  async reprocessSchemeProgressForBill(tenantId: string, billId: string, userId?: string) {
+    const bill = await this.prisma.manufactureSupplyBill.findFirst({
+      where: { id: billId, tenantId },
+      include: { lines: true },
+    });
+    if (!bill?.partnerId) throw new NotFoundException('Supply bill not found or has no partner');
+    return this.recordSchemeProgressFromBill(
+      tenantId,
+      bill.partnerId,
+      {
+        id: bill.id,
+        billNo: bill.billNo,
+        billDate: bill.billDate,
+        subtotal: bill.subtotal,
+        grandTotal: bill.grandTotal,
+        amountPaid: bill.amountPaid,
+        balanceDue: bill.balanceDue,
+        cashDiscountTaxable: bill.cashDiscountTaxable,
+        invoiceSubtotal: bill.invoiceSubtotal,
+        lines: bill.lines.map((l) => ({
+          tenantProductVariantId: l.tenantProductVariantId,
+          quantity: l.quantity,
+          lineTotal: l.lineTotal,
+          taxableAmount: l.taxableAmount,
+          uom: l.uom,
+        })),
+      },
+      userId,
+    );
+  }
+
   async recordSchemeProgressFromBill(
     tenantId: string,
     partnerId: string,
@@ -1036,7 +1854,7 @@ export class ManufacturingFinanceService {
     const activeSchemes = schemes.filter((scheme) => {
       if (scheme.validFrom && this.startOfDay(scheme.validFrom) > today) return false;
       if (scheme.validTo && this.startOfDay(scheme.validTo) < today) return false;
-      if (scheme.partnerKinds.length && (!partnerKind || !scheme.partnerKinds.includes(partnerKind))) {
+      if (!schemeMatchesPartnerKind(scheme.partnerKinds, partnerKind)) {
         return false;
       }
       return true;
@@ -1044,13 +1862,22 @@ export class ManufacturingFinanceService {
 
     const updated: string[] = [];
     const creditNotes: string[] = [];
+    const rewardedBillIdsByScheme = await this.loadRewardedBillIdsByScheme(
+      tenantId,
+      partnerId,
+      activeSchemes.map((s) => s.id),
+    );
 
     for (const scheme of activeSchemes) {
       const periodStart = this.schemePeriodStart(bill.billDate, scheme.windowDays);
       const periodEnd = this.addDays(periodStart, scheme.windowDays - 1);
 
-      // VALUE_TARGET counts taxable sales only — GST and scheme reward stay independent
-      const billTaxableValue = Number(bill.subtotal);
+      const amountPaid = Number(bill.amountPaid ?? 0);
+      const balanceDue = Number(bill.balanceDue ?? 0);
+      if (amountPaid <= 0 || balanceDue > 0.01) continue;
+
+      // VALUE_TARGET uses pre-discount taxable — cash discount must not block scheme reward.
+      const billTaxableValue = this.billSchemeTaxableValue(bill);
       const billQtyKg = bill.lines.reduce((s, line) => {
         if (scheme.variantId && line.tenantProductVariantId !== scheme.variantId) return s;
         return s + this.lineQtyKg(line);
@@ -1067,52 +1894,58 @@ export class ManufacturingFinanceService {
         },
       });
       const prevSourceIds = this.parseSourceBillIds(existingProgress?.sourceBillIds);
-      const nextSourceIds = prevSourceIds.includes(bill.id)
-        ? prevSourceIds
-        : [...prevSourceIds, bill.id];
+      const alreadyCounted = prevSourceIds.includes(bill.id);
+      const nextSourceIds = alreadyCounted ? prevSourceIds : [...prevSourceIds, bill.id];
 
-      const progress = await this.prisma.manufactureSchemeProgress.upsert({
-        where: {
-          tenantId_schemeId_partnerId_periodStart: {
+      let progress = existingProgress;
+      if (!alreadyCounted) {
+        progress = await this.prisma.manufactureSchemeProgress.upsert({
+          where: {
+            tenantId_schemeId_partnerId_periodStart: {
+              tenantId,
+              schemeId: scheme.id,
+              partnerId,
+              periodStart,
+            },
+          },
+          create: {
             tenantId,
             schemeId: scheme.id,
             partnerId,
             periodStart,
+            periodEnd,
+            achievedValue:
+              scheme.schemeType === ManufactureSchemeType.VALUE_TARGET ? billTaxableValue : 0,
+            achievedQtyKg: scheme.schemeType === ManufactureSchemeType.QTY_TARGET ? billQtyKg : 0,
+            sourceBillIds: nextSourceIds,
           },
-        },
-        create: {
-          tenantId,
-          schemeId: scheme.id,
-          partnerId,
-          periodStart,
-          periodEnd,
-          achievedValue:
-            scheme.schemeType === ManufactureSchemeType.VALUE_TARGET ? billTaxableValue : 0,
-          achievedQtyKg: scheme.schemeType === ManufactureSchemeType.QTY_TARGET ? billQtyKg : 0,
-          sourceBillIds: nextSourceIds,
-        },
-        update: {
-          achievedValue:
-            scheme.schemeType === ManufactureSchemeType.VALUE_TARGET
-              ? { increment: billTaxableValue }
-              : undefined,
-          achievedQtyKg:
-            scheme.schemeType === ManufactureSchemeType.QTY_TARGET
-              ? { increment: billQtyKg }
-              : undefined,
-          sourceBillIds: nextSourceIds,
-        },
-      });
+          update: {
+            achievedValue:
+              scheme.schemeType === ManufactureSchemeType.VALUE_TARGET
+                ? { increment: billTaxableValue }
+                : undefined,
+            achievedQtyKg:
+              scheme.schemeType === ManufactureSchemeType.QTY_TARGET
+                ? { increment: billQtyKg }
+                : undefined,
+            sourceBillIds: nextSourceIds,
+          },
+        });
+      }
+
+      if (!progress) continue;
       updated.push(progress.id);
 
-      if (progress.status === 'COMPLETED' || progress.creditNoteId) continue;
+      const alreadyRewarded = rewardedBillIdsByScheme.get(scheme.id)?.has(bill.id) ?? false;
+      if (alreadyRewarded) continue;
 
+      // Reward on every paid bill that meets the per-bill target (not once per scheme window).
       const targetMet =
         scheme.schemeType === ManufactureSchemeType.VALUE_TARGET
           ? Number(scheme.targetValue) > 0 &&
-            Number(progress.achievedValue) >= Number(scheme.targetValue)
+            billTaxableValue >= Number(scheme.targetValue)
           : Number(scheme.targetQtyKg) > 0 &&
-            Number(progress.achievedQtyKg) >= Number(scheme.targetQtyKg);
+            billQtyKg >= Number(scheme.targetQtyKg);
 
       if (!targetMet || !scheme.rewardAmount || Number(scheme.rewardAmount) <= 0) continue;
 
@@ -1123,17 +1956,13 @@ export class ManufacturingFinanceService {
           amount: Number(scheme.rewardAmount),
           schemeId: scheme.id,
           schemeProgressId: progress.id,
-          sourceBillIds: nextSourceIds,
+          sourceBillIds: [bill.id],
           notes: `Scheme reward earned: ${scheme.name} · qualifying bill ${bill.billNo}`,
         },
         userId,
       );
       creditNotes.push(issued.creditNote.id);
-
-      await this.prisma.manufactureSchemeProgress.update({
-        where: { id: progress.id },
-        data: { status: 'COMPLETED', creditNoteId: issued.creditNote.id },
-      });
+      rewardedBillIdsByScheme.get(scheme.id)?.add(bill.id);
     }
 
     return { updated, creditNotes };
@@ -1214,6 +2043,20 @@ export class ManufacturingFinanceService {
         },
       });
 
+      const sourceBillId = sourceBillIds[0];
+      const sourceBill = sourceBillId
+        ? await tx.manufactureSupplyBill.findFirst({
+            where: { id: sourceBillId, tenantId },
+            select: { legalEntityId: true, businessUnitId: true, warehouseId: true },
+          })
+        : null;
+      let legalEntityId = sourceBill?.legalEntityId ?? null;
+      let businessUnitId = sourceBill?.businessUnitId ?? null;
+      if (!legalEntityId && sourceBill?.warehouseId) {
+        const org = await resolveWarehouseOrgContext(tx, tenantId, sourceBill.warehouseId);
+        legalEntityId = org?.legalEntityId ?? null;
+        businessUnitId = org?.businessUnitId ?? null;
+      }
       await this.postLedger(tx, tenantId, dto.partnerId, {
         entryType: isSchemeReward
           ? ManufactureLedgerEntryType.SCHEME_REWARD_EARNED
@@ -1225,19 +2068,191 @@ export class ManufacturingFinanceService {
         credit: dto.amount,
         notes:
           dto.notes?.trim() ||
-          (isSchemeReward ? 'Scheme reward earned (GST unchanged)' : 'Credit note issued'),
+          (isSchemeReward
+            ? 'Scheme reward earned — applies after payment on open bills (GST unchanged)'
+            : 'Credit note issued'),
         createdBy: userId,
+        skipBalance: isSchemeReward,
+        legalEntityId,
+        businessUnitId,
       });
 
-      await tx.businessPartner.update({
-        where: { id: dto.partnerId },
-        data: { currentOutstanding: { decrement: dto.amount } },
-      });
+      if (!isSchemeReward) {
+        await tx.businessPartner.update({
+          where: { id: dto.partnerId },
+          data: { currentOutstanding: { decrement: dto.amount } },
+        });
+      }
 
       return created;
     });
 
-    return { creditNote: this.formatCreditNote(creditNote) };
+    let autoApplied: Awaited<ReturnType<typeof this.autoApplyOpenSchemeRewards>> | null = null;
+    if (creditNote.schemeId) {
+      autoApplied = await this.autoApplyOpenSchemeRewards(
+        tenantId,
+        dto.partnerId,
+        [creditNote.id],
+        userId,
+      );
+    }
+
+    return {
+      creditNote: this.formatCreditNote(creditNote),
+      autoApplied,
+    };
+  }
+
+  /** Scheme rewards on auto-apply require payment first; manual wallet adjust may allow unpaid bills. */
+  private assertSchemeRewardBillHasPayment(
+    bill: { amountPaid: unknown },
+    creditNote: { schemeId: string | null },
+    opts?: { allowSchemeOnUnpaidBill?: boolean },
+  ) {
+    if (opts?.allowSchemeOnUnpaidBill) return;
+    if (creditNote.schemeId && Number(bill.amountPaid) <= 0) {
+      throw new BadRequestException(
+        'Scheme reward cannot be applied to unpaid credit bills. Record payment first, then apply reward.',
+      );
+    }
+  }
+
+  /** Apply open wallet credits (partial or full) to one supply bill. */
+  async applyPartnerWalletToBill(
+    tenantId: string,
+    partnerId: string,
+    dto: { billId: string; amount?: number; creditNoteId?: string },
+    userId?: string,
+  ) {
+    const bill = await this.prisma.manufactureSupplyBill.findFirst({
+      where: { id: dto.billId, tenantId, partnerId },
+    });
+    if (!bill) throw new NotFoundException('Bill not found for this partner');
+    if (Number(bill.balanceDue) <= 0) {
+      throw new BadRequestException('Bill has no balance due');
+    }
+
+    const openNotes = await this.prisma.manufactureCreditNote.findMany({
+      where: {
+        tenantId,
+        partnerId,
+        status: {
+          in: [
+            ManufactureCreditNoteStatus.OPEN,
+            ManufactureCreditNoteStatus.PARTIALLY_USED,
+          ],
+        },
+        balanceRemaining: { gt: 0 },
+        ...(dto.creditNoteId ? { id: dto.creditNoteId } : {}),
+      },
+      orderBy: { issuedAt: 'asc' },
+    });
+    if (!openNotes.length) {
+      throw new BadRequestException('No open wallet credit for this partner');
+    }
+
+    const walletTotal = openNotes.reduce((s, cn) => s + Number(cn.balanceRemaining), 0);
+    const billDue = Number(bill.balanceDue);
+    const maxApply = Math.min(walletTotal, billDue);
+    const toApply =
+      dto.amount != null && dto.amount > 0
+        ? Math.min(dto.amount, maxApply)
+        : maxApply;
+
+    if (toApply <= 0) {
+      throw new BadRequestException('Nothing to apply');
+    }
+
+    const applications: CreditNoteApplicationInput[] = [];
+    let remaining = toApply;
+    for (const cn of openNotes) {
+      if (remaining <= 0) break;
+      const chunk = Math.min(remaining, Number(cn.balanceRemaining));
+      if (chunk <= 0) continue;
+      applications.push({ creditNoteId: cn.id, amount: chunk });
+      remaining -= chunk;
+    }
+
+    const result = await this.applyCreditNotesToBill(
+      tenantId,
+      dto.billId,
+      applications,
+      userId,
+      { allowSchemeOnUnpaidBill: true },
+    );
+
+    return {
+      ...result,
+      totalApplied: applications.reduce((s, a) => s + a.amount, 0),
+      applications,
+    };
+  }
+
+  /** Apply open scheme reward credit notes to bills with payment received (FIFO). */
+  async autoApplyOpenSchemeRewards(
+    tenantId: string,
+    partnerId: string,
+    creditNoteIds?: string[],
+    userId?: string,
+  ) {
+    const applications: Array<{ billId: string; creditNoteId: string; amount: number }> = [];
+
+    const creditNotes = await this.prisma.manufactureCreditNote.findMany({
+      where: {
+        tenantId,
+        partnerId,
+        schemeId: { not: null },
+        status: {
+          in: [
+            ManufactureCreditNoteStatus.OPEN,
+            ManufactureCreditNoteStatus.PARTIALLY_USED,
+          ],
+        },
+        ...(creditNoteIds?.length ? { id: { in: creditNoteIds } } : {}),
+      },
+      orderBy: { issuedAt: 'asc' },
+    });
+
+    for (const cn of creditNotes) {
+      let remaining = Number(cn.balanceRemaining);
+      if (remaining <= 0) continue;
+
+      while (remaining > 0) {
+        const bill = await this.prisma.manufactureSupplyBill.findFirst({
+          where: {
+            tenantId,
+            partnerId,
+            balanceDue: { gt: 0 },
+            amountPaid: { gt: 0 },
+            status: {
+              in: [
+                ManufactureSupplyBillStatus.OPEN,
+                ManufactureSupplyBillStatus.PARTIALLY_PAID,
+              ],
+            },
+          },
+          orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
+        });
+        if (!bill) break;
+
+        const amount = Math.min(remaining, Number(bill.balanceDue));
+        await this.applyCreditNotesToBill(
+          tenantId,
+          bill.id,
+          [{ creditNoteId: cn.id, amount }],
+          userId,
+        );
+        applications.push({ billId: bill.id, creditNoteId: cn.id, amount });
+        remaining -= amount;
+
+        const refreshed = await this.prisma.manufactureCreditNote.findFirst({
+          where: { id: cn.id },
+        });
+        remaining = Number(refreshed?.balanceRemaining ?? 0);
+      }
+    }
+
+    return { applied: applications, totalApplied: applications.reduce((s, a) => s + a.amount, 0) };
   }
 
   async applyCreditNotesToBill(
@@ -1245,6 +2260,7 @@ export class ManufacturingFinanceService {
     billId: string,
     applications: CreditNoteApplicationInput[],
     userId?: string,
+    opts?: { allowSchemeOnUnpaidBill?: boolean },
   ) {
     if (!applications.length) throw new BadRequestException('Add at least one credit note application');
 
@@ -1264,6 +2280,7 @@ export class ManufacturingFinanceService {
     const result = await this.prisma.$transaction(async (tx) => {
       let remainingBill = Number(bill.balanceDue);
       const applied: Array<{ creditNoteId: string; amount: number }> = [];
+      let schemeRewardApplied = 0;
 
       for (const app of applications) {
         const creditNote = await tx.manufactureCreditNote.findFirst({
@@ -1280,6 +2297,7 @@ export class ManufacturingFinanceService {
           },
         });
         if (!creditNote) throw new NotFoundException(`Credit note not found: ${app.creditNoteId}`);
+        this.assertSchemeRewardBillHasPayment(bill, creditNote, opts);
         if (app.amount > Number(creditNote.balanceRemaining)) {
           throw new BadRequestException(`Insufficient balance on credit note ${creditNote.cnNo}`);
         }
@@ -1313,25 +2331,26 @@ export class ManufacturingFinanceService {
           entryType: isSchemeReward
             ? ManufactureLedgerEntryType.SCHEME_REWARD_USED
             : ManufactureLedgerEntryType.CREDIT_NOTE_APPLIED,
-          refType: isSchemeReward ? 'SCHEME_REWARD' : 'SUPPLY_BILL',
-          refId: isSchemeReward ? creditNote.id : bill.id,
-          refNo: isSchemeReward ? creditNote.cnNo : bill.billNo,
+          refType: 'SUPPLY_BILL',
+          refId: bill.id,
+          refNo: bill.billNo,
           debit: 0,
           credit: app.amount,
           notes: isSchemeReward
-            ? `Scheme reward ${creditNote.cnNo} applied against bill ${bill.billNo} (payment adjustment)`
-            : `Credit note ${creditNote.cnNo} applied`,
+            ? `Scheme reward ${creditNote.cnNo} applied against bill ${bill.billNo}`
+            : `Credit note ${creditNote.cnNo} applied against bill ${bill.billNo}`,
           createdBy: userId,
         });
 
         remainingBill -= app.amount;
         applied.push({ creditNoteId: creditNote.id, amount: app.amount });
+        if (isSchemeReward) schemeRewardApplied += app.amount;
       }
 
       const newPaid = Number(bill.amountPaid) + totalApply;
-      const newBalance = Number(bill.grandTotal) - newPaid;
+      const newBalance = Math.max(0, interestRound2(Number(bill.balanceDue) - totalApply));
       const newStatus =
-        newBalance <= 0
+        newBalance <= 0.01
           ? ManufactureSupplyBillStatus.PAID
           : ManufactureSupplyBillStatus.PARTIALLY_PAID;
 
@@ -1343,6 +2362,13 @@ export class ManufacturingFinanceService {
           status: newStatus,
         },
       });
+
+      if (schemeRewardApplied > 0) {
+        await tx.businessPartner.update({
+          where: { id: bill.partnerId! },
+          data: { currentOutstanding: { decrement: schemeRewardApplied } },
+        });
+      }
 
       return { applied, balanceDue: newBalance, status: newStatus };
     });
@@ -1375,6 +2401,115 @@ export class ManufacturingFinanceService {
     return financeConfig.defaultAnnualRate;
   }
 
+  private async resolvePartnerSlabRecord(tenantId: string, partnerFinance: MfgPartnerFinance) {
+    if (partnerFinance.interestSlabId) {
+      const slab = await this.prisma.manufactureInterestSlab.findFirst({
+        where: { id: partnerFinance.interestSlabId, tenantId, isActive: true },
+        include: { tiers: { orderBy: { sortOrder: 'asc' } } },
+      });
+      if (slab) return slab;
+    }
+    return this.prisma.manufactureInterestSlab.findFirst({
+      where: { tenantId, isDefault: true, isActive: true },
+      include: { tiers: { orderBy: { sortOrder: 'asc' } } },
+    });
+  }
+
+  private async partnerInterestBalance(tenantId: string, partnerId: string) {
+    const entries = await this.prisma.manufacturePartnerLedgerEntry.findMany({
+      where: {
+        tenantId,
+        partnerId,
+        entryType: {
+          in: [
+            ManufactureLedgerEntryType.INTEREST_CHARGE,
+            ManufactureLedgerEntryType.INTEREST_RECEIPT,
+            ManufactureLedgerEntryType.INTEREST_WAIVED,
+          ],
+        },
+      },
+    });
+    let balance = 0;
+    for (const e of entries) {
+      balance += Number(e.debit) - Number(e.credit);
+    }
+    return interestRound2(Math.max(0, balance));
+  }
+
+  private async estimateUnpostedInterest(
+    tenantId: string,
+    partnerId: string,
+    partnerFinance: MfgPartnerFinance,
+    financeConfig: MfgFinanceConfig,
+    slab: Awaited<ReturnType<typeof this.resolvePartnerSlabRecord>>,
+  ) {
+    if (!financeConfig.enableOverdueInterest || !partnerFinance.interestEnabled) return 0;
+    const asOf = this.startOfDay(new Date());
+    const bills = await this.prisma.manufactureSupplyBill.findMany({
+      where: {
+        tenantId,
+        partnerId,
+        balanceDue: { gt: 0 },
+        dueDate: { not: null },
+        status: {
+          in: [ManufactureSupplyBillStatus.OPEN, ManufactureSupplyBillStatus.PARTIALLY_PAID],
+        },
+      },
+    });
+
+    const annualRate = slab ? Number(slab.annualRate) : financeConfig.defaultAnnualRate;
+    const graceDays = slab?.graceDaysAfterDue ?? financeConfig.graceDaysAfterDue;
+    const tiers: InterestTierInput[] = (slab?.tiers ?? []).map((t) => ({
+      fromDays: t.fromDays,
+      toDays: t.toDays,
+      annualRatePercent: Number(t.annualRatePercent),
+    }));
+
+    let total = 0;
+    for (const bill of bills) {
+      if (!bill.dueDate) continue;
+      const interestStart = this.addDays(this.startOfDay(bill.dueDate), graceDays + 1);
+      if (asOf < interestStart) continue;
+
+      const lastCharge = await this.prisma.manufacturePartnerLedgerEntry.findFirst({
+        where: {
+          tenantId,
+          partnerId,
+          entryType: ManufactureLedgerEntryType.INTEREST_CHARGE,
+          refType: 'SUPPLY_BILL',
+          refId: bill.id,
+        },
+        orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
+      });
+      const chargeFrom = lastCharge
+        ? this.addDays(this.startOfDay(lastCharge.entryDate), 1)
+        : interestStart;
+      if (chargeFrom > asOf) continue;
+
+      total += tiers.length
+        ? calculateTieredInterest(
+            Number(bill.balanceDue),
+            bill.dueDate,
+            graceDays,
+            chargeFrom,
+            asOf,
+            tiers,
+            annualRate,
+          )
+        : Number(bill.balanceDue) * (annualRate / 100 / 365) *
+          (Math.floor((asOf.getTime() - chargeFrom.getTime()) / 86_400_000) + 1);
+    }
+    return interestRound2(total);
+  }
+
+  private async nextInterestReceiptNo(tenantId: string) {
+    const y = new Date().getFullYear();
+    const count = await this.prisma.manufactureInterestSettlement.count({
+      where: { tenantId, receiptNo: { startsWith: `INT-${y}-` } },
+    });
+    return `INT-${y}-${String(count + 1).padStart(5, '0')}`;
+  }
+
   private async resolveGraceDays(
     tenantId: string,
     partnerFinance: MfgPartnerFinance,
@@ -1392,21 +2527,6 @@ export class ManufacturingFinanceService {
     });
     if (defaultSlab) return defaultSlab.graceDaysAfterDue;
     return financeConfig.graceDaysAfterDue;
-  }
-
-  private estimateDailyInterest(
-    balanceDue: number,
-    annualRate: number,
-    dueDate: Date | null,
-    partnerFinance: MfgPartnerFinance,
-    financeConfig: MfgFinanceConfig,
-    asOf: Date,
-  ) {
-    if (!dueDate || !partnerFinance.interestEnabled) return 0;
-    const graceDays = financeConfig.graceDaysAfterDue;
-    const interestStart = this.addDays(this.startOfDay(dueDate), graceDays + 1);
-    if (asOf < interestStart) return 0;
-    return balanceDue * (annualRate / 100 / 365);
   }
 
   private derivePaymentStatus(
@@ -1466,6 +2586,20 @@ export class ManufacturingFinanceService {
     return this.addDays(anchor, periodIndex * windowDays);
   }
 
+  /** Buy-X-get-Y counts base units (pcs); case billing is converted using unitsPerCase. */
+  private schemeQualifyingQty(line: {
+    quantity: number | Prisma.Decimal;
+    billingUnit?: string | null;
+    unitsPerCase?: number | null;
+  }) {
+    const qty = Number(line.quantity);
+    if (line.billingUnit === 'CASE') {
+      const upc = line.unitsPerCase && Number(line.unitsPerCase) > 1 ? Number(line.unitsPerCase) : 12;
+      return qty * upc;
+    }
+    return qty;
+  }
+
   private lineQtyKg(line: { quantity: Prisma.Decimal; uom?: string | null }) {
     const qty = Number(line.quantity);
     const uom = (line.uom ?? '').toUpperCase();
@@ -1495,6 +2629,49 @@ export class ManufacturingFinanceService {
     return raw.filter((id): id is string => typeof id === 'string' && id.length > 0);
   }
 
+  /** Original ex-GST value for scheme eligibility — independent of cash discount at payment. */
+  private billSchemeTaxableValue(bill: {
+    subtotal: Prisma.Decimal;
+    cashDiscountTaxable?: Prisma.Decimal | null;
+    invoiceSubtotal?: Prisma.Decimal | null;
+  }) {
+    const cdTaxable = Number(bill.cashDiscountTaxable ?? 0);
+    const invoiceSubtotal = Number(bill.invoiceSubtotal ?? 0);
+    if (cdTaxable > 0 && invoiceSubtotal > 0) {
+      return round2(invoiceSubtotal + cdTaxable);
+    }
+    return round2(Number(bill.subtotal));
+  }
+
+  private async loadRewardedBillIdsByScheme(
+    tenantId: string,
+    partnerId: string,
+    schemeIds: string[],
+  ) {
+    const map = new Map<string, Set<string>>();
+    if (!schemeIds.length) return map;
+
+    const creditNotes = await this.prisma.manufactureCreditNote.findMany({
+      where: { tenantId, partnerId, schemeId: { in: schemeIds } },
+      select: { schemeId: true, sourceBillIds: true },
+    });
+
+    for (const cn of creditNotes) {
+      if (!cn.schemeId) continue;
+      const set = map.get(cn.schemeId) ?? new Set<string>();
+      for (const billId of this.parseSourceBillIds(cn.sourceBillIds)) {
+        set.add(billId);
+      }
+      map.set(cn.schemeId, set);
+    }
+
+    for (const schemeId of schemeIds) {
+      if (!map.has(schemeId)) map.set(schemeId, new Set());
+    }
+
+    return map;
+  }
+
   private async postLedger(
     tx: Prisma.TransactionClient,
     tenantId: string,
@@ -1509,6 +2686,10 @@ export class ManufacturingFinanceService {
       notes?: string;
       entryDate?: Date;
       createdBy?: string;
+      /** Scheme reward earned — visible in ledger but balance changes only on apply. */
+      skipBalance?: boolean;
+      legalEntityId?: string | null;
+      businessUnitId?: string | null;
     },
   ) {
     const last = await tx.manufacturePartnerLedgerEntry.findFirst({
@@ -1516,11 +2697,13 @@ export class ManufacturingFinanceService {
       orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
     });
     const prev = last ? Number(last.balanceAfter) : 0;
-    const balanceAfter = prev + data.debit - data.credit;
+    const balanceAfter = data.skipBalance ? prev : prev + data.debit - data.credit;
     return tx.manufacturePartnerLedgerEntry.create({
       data: {
         tenantId,
         partnerId,
+        legalEntityId: data.legalEntityId ?? null,
+        businessUnitId: data.businessUnitId ?? null,
         entryType: data.entryType,
         refType: data.refType,
         refId: data.refId,
@@ -1535,19 +2718,98 @@ export class ManufacturingFinanceService {
     });
   }
 
+  private async assertUniqueCashDiscountDays(
+    tenantId: string,
+    planId: string | null | undefined,
+    maxDays: number,
+    excludeId?: string,
+  ) {
+    const duplicate = await this.prisma.manufactureCashDiscountSlab.findFirst({
+      where: {
+        tenantId,
+        planId: planId ?? null,
+        maxDays,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
+    });
+    if (duplicate) {
+      throw new BadRequestException(
+        `A cash discount slab for bill day ${maxDays} already exists in this payment scheme`,
+      );
+    }
+  }
+
+  private assertNonOverlappingInterestTiers(
+    tiers: Array<{ fromDays: number; toDays?: number | null; name?: string }>,
+  ) {
+    const sorted = [...tiers].sort((a, b) => a.fromDays - b.fromDays);
+    for (let i = 0; i < sorted.length; i++) {
+      const tier = sorted[i];
+      const from = tier.fromDays;
+      const to = tier.toDays ?? null;
+      if (to != null && to < from) {
+        throw new BadRequestException(`Interest tier "${tier.name ?? 'slab'}" has invalid day range`);
+      }
+      for (let j = i + 1; j < sorted.length; j++) {
+        const other = sorted[j];
+        const otherTo = other.toDays ?? null;
+        const overlaps =
+          other.fromDays <= (to ?? Number.MAX_SAFE_INTEGER) &&
+          from <= (otherTo ?? Number.MAX_SAFE_INTEGER);
+        if (overlaps) {
+          throw new BadRequestException(
+            `Interest tiers overlap on bill days (from day ${from}${to != null ? ` to ${to}` : '+'})`,
+          );
+        }
+      }
+    }
+  }
+
   private formatInterestSlab(slab: {
     id: string;
     name: string;
     annualRate: Prisma.Decimal;
     graceDaysAfterDue: number;
+    gstApplicable: boolean;
+    gstRatePercent: Prisma.Decimal;
     isDefault: boolean;
+    isActive: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+    tiers?: Array<{
+      id: string;
+      name: string;
+      fromDays: number;
+      toDays: number | null;
+      annualRatePercent: Prisma.Decimal;
+      sortOrder: number;
+    }>;
+  }) {
+    return {
+      ...slab,
+      annualRate: Number(slab.annualRate),
+      gstRatePercent: Number(slab.gstRatePercent),
+      tiers: (slab.tiers ?? []).map((t) => ({
+        ...t,
+        annualRatePercent: Number(t.annualRatePercent),
+      })),
+    };
+  }
+
+  private formatCashDiscountSlab(slab: {
+    id: string;
+    planId?: string | null;
+    name: string;
+    maxDays: number;
+    discountPercent: Prisma.Decimal;
+    sortOrder: number;
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
   }) {
     return {
       ...slab,
-      annualRate: Number(slab.annualRate),
+      discountPercent: Number(slab.discountPercent),
     };
   }
 

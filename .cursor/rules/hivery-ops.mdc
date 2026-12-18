@@ -1,0 +1,14 @@
+---
+description: Branch operations (tools + hygiene) mobile desk UI
+globs: apps/mobile/src/features/branch-ops/**,apps/mobile/src/screens/manufacturing/BranchOperations*
+---
+
+# Branch operations rules
+
+- Source: `apps/mobile/reference/ops-handoff/` + screenshots. Code: `features/branch-ops/` (`OpsScreen`, `LogSheet`, `opsStats`, `useOpsAdapter`).
+- **One screen** for Tools & service and Hygiene — filter chips only; same cards, hero, Report tab.
+- Tabs: **Today** (hero ring, needs action / done / upcoming) and **Report** (month compliance %, task-wise day strip, recent entries).
+- Colors: `theme.ts` `B` — green `#2E5E3E`, dark hero `#1B4128`, red overdue, amber due later. No new palette.
+- Status numbers: **only** from `opsStats.ts` (`statusOf`, `taskStats`, `expectedDates`).
+- Log sheet: at least one photo when `requiresPhoto`; amount when `requiresAmount`. Upload via existing `uploadExpenseReceipt` + `branchOpsCreateLog`.
+- Icons: `OpsTaskIcon` + MaterialCommunityIcons — no lucide class `Icon`.

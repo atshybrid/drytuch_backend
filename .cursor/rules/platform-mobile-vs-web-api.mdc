@@ -1,0 +1,33 @@
+---
+description: Mobile uses platform API + tenant login; web white-label uses custom domains
+alwaysApply: true
+---
+
+# Platform API vs white-label web
+
+## Mobile app (one APK / white-label build)
+
+- **Always** call the **main platform API**: `https://api.gumasta.amoghnya.in/api/v1` (or `EXPO_PUBLIC_API_HOST=api.gumasta.amoghnya.in` + `EXPO_PUBLIC_API_HTTPS=true`).
+- **Do not** point mobile at tenant custom domains (e.g. `drytuch.com`, `cofoods.amoghnya.in`) for API base URL.
+- **Tenant + industry** are chosen at **login** (mobile + MPIN, optional industry picker when same mobile exists in Cafe + Manufacturing).
+- Manufacturing desk: `/api/v1/manufacturing/*` on the same API host.
+- Cafe / salon / workspace modules: same host, tenant JWT after auth.
+- `EXPO_PUBLIC_STORE_SLUG` is for legacy store-admin paths only — not for manufacturing branch desk.
+
+## Web (white-label)
+
+- **Custom domain** (e.g. cafe shop, `cofoods.amoghnya.in`): browser uses **same-origin** `/api` (Traefik → Nest). See `apps/web/src/lib/api/config.ts` (`getApiUrl`, `hasTenantCustomDomain`).
+- **Platform UI** (`gumasta.amoghnya.in`, `*.gumasta.amoghnya.in`): web calls `https://api.gumasta.amoghnya.in`.
+- **Manufacturing ERP UI** (`cofoods.amoghnya.in`): same-origin API proxy on that host.
+
+## Production deploy
+
+- **Normal deploy (no data wipe):** `./infrastructure/coolify/deploy-remote.sh`
+- **Manufacturing staging reset (DESTRUCTIVE):** requires `CONFIRM_MFG_DATA_WIPE=YES` + backup — `scripts/mfg-prod-staging-remote.sh` or server `scripts/mfg-prod-staging-seed.sh`. Never add wipe SQL to `deploy-remote-body.sh`.
+- Cafe tenants on production are **not** wiped by manufacturing reset scripts (tenant scoped to `MANUFACTURING` industry).
+
+## Coolify smoke checks after deploy
+
+- `https://api.gumasta.amoghnya.in/api/v1/health/live`
+- `https://cofoods.amoghnya.in/api/v1/health/live`
+- Cafe web login still works on tenant domain (unchanged by mfg deploy)
