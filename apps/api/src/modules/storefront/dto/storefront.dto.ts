@@ -1012,8 +1012,9 @@ export class UpdateStoreSettingsDto {
   unpaidAutoCancelHours?: number;
 
   @ApiPropertyOptional({
-    enum: ['EXCLUDED', 'INCLUDED'],
-    description: 'EXCLUDED = charge shipping at checkout; INCLUDED = free at checkout',
+    enum: ['EXCLUDED', 'INCLUDED', 'LIVE'],
+    description:
+      'EXCLUDED = flat fee at checkout; INCLUDED = free at checkout; LIVE = Delhivery rate by pincode and parcel weight',
   })
   @IsOptional()
   @IsString()

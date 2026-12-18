@@ -378,10 +378,12 @@ export class StoreSettingsService {
           : {}),
         ...(dto.shippingChargeMode != null
           ? {
-              shippingChargeMode:
-                String(dto.shippingChargeMode).toUpperCase() === 'INCLUDED'
-                  ? 'INCLUDED'
-                  : 'EXCLUDED',
+              // LIVE = Delhivery rate by pincode + parcel weight; anything unknown is a flat fee.
+              shippingChargeMode: ['INCLUDED', 'LIVE'].includes(
+                String(dto.shippingChargeMode).toUpperCase(),
+              )
+                ? String(dto.shippingChargeMode).toUpperCase()
+                : 'EXCLUDED',
             }
           : {}),
         ...(dto.shippingTiers !== undefined
