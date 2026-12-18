@@ -74,6 +74,7 @@ export default function AdminProductsPage() {
   const [showInactive, setShowInactive] = useState(false);
   const [query, setQuery] = useState('');
   const [tableView, setTableView] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
   const [filter, setFilter] = useState<'all' | 'low' | 'hidden' | 'featured'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -148,6 +149,17 @@ export default function AdminProductsPage() {
       return;
     }
     setSelected(new Set(products.map((p) => p.id)));
+  }
+
+  const allVisibleSelected = visible.length > 0 && visible.every((p) => selected.has(p.id));
+
+  function toggleAllVisible() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) visible.forEach((p) => next.delete(p.id));
+      else visible.forEach((p) => next.add(p.id));
+      return next;
+    });
   }
 
   const save = useMutation({
@@ -326,6 +338,7 @@ export default function AdminProductsPage() {
           : 'No products deleted',
       );
       setSelected(new Set());
+      setSelectMode(false);
       qc.invalidateQueries({ queryKey: ['admin-products'] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Bulk delete failed'),
@@ -337,9 +350,10 @@ export default function AdminProductsPage() {
         `Delete “${p.name}”?\n\nIf it appears in past orders it will be hidden from the shop instead of permanently removed.`,
       )
     ) {
-      return;
+      return false;
     }
     remove.mutate(p.id);
+    return true;
   }
 
   function confirmBulkDelete() {
@@ -579,7 +593,7 @@ export default function AdminProductsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {selected.size > 0 && (
+          {selected.size > 0 && tableView && (
             <button
               type="button"
               disabled={bulkRemove.isPending}
@@ -620,6 +634,7 @@ export default function AdminProductsPage() {
             type="button"
             onClick={startNew}
             className="adm-fab rounded-full bg-forest px-5 py-2.5 text-sm font-semibold text-sand"
+            style={selectMode ? { display: 'none' } : undefined}
           >
             <Plus size={18} className="shrink-0" aria-hidden />
             Add product
@@ -682,14 +697,59 @@ export default function AdminProductsPage() {
         </ol>
       </details>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 empty:hidden">
-        {selected.size > 0 && (
+      <div
+        className={cn(
+          'flex items-center gap-2',
+          tableView && 'min-[981px]:hidden',
+          selectMode &&
+            'sticky top-0 z-30 -mx-1 rounded-2xl bg-[var(--nc-paper)] px-1 py-2 min-[981px]:top-16',
+        )}
+      >
+        {selectMode ? (
+          <>
+            <label className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[var(--nc-panel)] px-3 py-2 text-sm font-medium ring-1 ring-[var(--nc-line)]">
+              <input
+                type="checkbox"
+                className="size-4 accent-[var(--nc-ink)]"
+                checked={allVisibleSelected}
+                onChange={toggleAllVisible}
+              />
+              Select all ({visible.length})
+            </label>
+            <span className="hidden text-sm text-muted min-[981px]:inline">
+              {selected.size} selected
+            </span>
+            <span className="flex-1" />
+            <button
+              type="button"
+              disabled={!selected.size || bulkRemove.isPending}
+              onClick={confirmBulkDelete}
+              className="rounded-full bg-[var(--nc-red)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+            >
+              {bulkRemove.isPending ? 'Deleting…' : `Delete (${selected.size})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectMode(false);
+                setSelected(new Set());
+              }}
+              className="rounded-full px-3 py-2 text-sm font-medium ring-1 ring-[var(--nc-line)]"
+            >
+              Done
+            </button>
+          </>
+        ) : (
           <button
             type="button"
-            className="text-sm text-muted underline"
-            onClick={() => setSelected(new Set())}
+            disabled={!visible.length}
+            onClick={() => {
+              setSelected(new Set());
+              setSelectMode(true);
+            }}
+            className="ml-auto rounded-full px-4 py-2 text-sm font-medium ring-1 ring-[var(--nc-line)] disabled:opacity-40"
           >
-            Clear selection
+            Select to delete
           </button>
         )}
       </div>
@@ -715,10 +775,25 @@ export default function AdminProductsPage() {
         {visible.map((p) => {
           const stock = Number(p.stock) || 0;
           return (
-            <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
+            <li
+              key={p.id}
+              className={cn(
+                'flex items-center gap-3 px-3 py-2.5',
+                selectMode && selected.has(p.id) && 'bg-[var(--nc-paper)]',
+              )}
+            >
+              {selectMode ? (
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${p.name}`}
+                  className="size-5 shrink-0 accent-[var(--nc-ink)]"
+                  checked={selected.has(p.id)}
+                  onChange={() => toggleOne(p.id)}
+                />
+              ) : null}
               <button
                 type="button"
-                onClick={() => startEdit(p)}
+                onClick={() => (selectMode ? toggleOne(p.id) : startEdit(p))}
                 className="flex min-w-0 flex-1 items-center gap-3 text-left"
               >
                 <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-sand-deep">
@@ -745,13 +820,15 @@ export default function AdminProductsPage() {
                   </span>
                 </span>
               </button>
-              <button
-                type="button"
-                onClick={() => void startAddVariant(p)}
-                className="shrink-0 rounded-full border border-[var(--nc-line)] px-3 py-1.5 text-xs font-semibold"
-              >
-                Add pack
-              </button>
+              {selectMode ? null : (
+                <button
+                  type="button"
+                  onClick={() => void startAddVariant(p)}
+                  className="shrink-0 rounded-full border border-[var(--nc-line)] px-3 py-1.5 text-xs font-semibold"
+                >
+                  Add pack
+                </button>
+              )}
             </li>
           );
         })}
@@ -1396,6 +1473,20 @@ export default function AdminProductsPage() {
                   className="mt-3 w-full rounded-full border border-forest/25 py-2.5 text-sm font-medium text-forest"
                 >
                   Add another pack size for this product
+                </button>
+              ) : null}
+              {editing ? (
+                <button
+                  type="button"
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    const p = editing;
+                    if (!confirmDeleteOne(p)) return;
+                    setOpen(false);
+                  }}
+                  className="mt-3 w-full rounded-full py-2.5 text-sm font-semibold text-[var(--nc-red)] ring-1 ring-red-200 disabled:opacity-60"
+                >
+                  Delete this product
                 </button>
               ) : null}
             </div>
