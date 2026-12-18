@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { adminApi } from '@/lib/api/admin';
 import { registerAdminWebPush } from '@/lib/admin-web-push';
 import { formatInr } from '@/lib/utils';
+import { isOpenUnpaid, matchesQueue } from '@/lib/admin-order-queue';
 import type { StoreOrder } from '@/lib/api/types';
 
 const ENABLED_KEY = 'gumasta_admin_alerts_enabled';
@@ -153,15 +154,9 @@ export function useAdminOrderAlerts() {
   }, [data?.orders, processOrders]);
 
   const orders = data?.orders ?? [];
-  const unpaidCount = orders.filter((o) => o.paymentStatus !== 'PAID' && o.status !== 'CANCELLED').length;
-  const toPackCount = orders.filter(
-    (o) =>
-      o.paymentStatus === 'PAID' &&
-      !o.packageWeightKg &&
-      o.status !== 'SHIPPED' &&
-      o.status !== 'DELIVERED' &&
-      o.status !== 'CANCELLED',
-  ).length;
+  // Same rules as the Orders page chips, so the badge and the page agree.
+  const unpaidCount = orders.filter(isOpenUnpaid).length;
+  const toPackCount = orders.filter((o) => matchesQueue(o, 'to_pack')).length;
 
   async function enableBrowserNotifications() {
     if (typeof Notification === 'undefined') {

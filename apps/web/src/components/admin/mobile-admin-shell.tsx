@@ -131,7 +131,8 @@ export function MobileAdminShell({
   }, []);
   // Close the More sheet whenever the screen changes.
   useEffect(() => setMenuOpen(false), [pathname]);
-  const { unpaidCount, browserOk, enableBrowserNotifications } = useAdminOrderAlertsContext();
+  const { unpaidCount, toPackCount, browserOk, enableBrowserNotifications } =
+    useAdminOrderAlertsContext();
   const brandSlug = adminBrandSlug(storeLabel);
 
   useEffect(() => {
@@ -195,7 +196,7 @@ export function MobileAdminShell({
                   key={item.href}
                   item={item}
                   active={active}
-                  badge={item.href === '/admin/orders' ? unpaidCount : 0}
+                  badge={item.href === '/admin/orders' ? toPackCount : 0}
                 />
               );
             })}
@@ -376,7 +377,7 @@ export function MobileAdminShell({
         {BOTTOM_NAV.map((item) => {
           const active = isActive(pathname, item.href) && !menuOpen;
           const Icon = item.icon;
-          const badge = item.href === '/admin/orders' && unpaidCount > 0 ? unpaidCount : 0;
+          const badge = item.href === '/admin/orders' && toPackCount > 0 ? toPackCount : 0;
           return (
             <Link
               key={item.href}
