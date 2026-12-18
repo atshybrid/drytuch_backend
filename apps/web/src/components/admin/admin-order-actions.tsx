@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Bike, CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
+import { Bike, CheckCircle2, RefreshCw, Trash2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminApi } from '@/lib/api/admin';
 import { ApiError } from '@/lib/api/client';
@@ -222,7 +222,13 @@ export function AdminSameDayPanel({ order }: { order: StoreOrder }) {
 }
 
 /** Check payment · Mark delivered · Cancel / refund — the only ways to move an order by hand. */
-export function AdminOrderQuickActions({ order }: { order: StoreOrder }) {
+export function AdminOrderQuickActions({
+  order,
+  onDeleted,
+}: {
+  order: StoreOrder;
+  onDeleted?: () => void;
+}) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [refundMoney, setRefundMoney] = useState(true);
@@ -230,6 +236,22 @@ export function AdminOrderQuickActions({ order }: { order: StoreOrder }) {
   const tookMoney = order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL';
   const closed = order.status === 'DELIVERED' || order.status === 'CANCELLED';
   const canDeliver = !closed && order.status !== 'PENDING';
+  const canDelete =
+    order.status === 'CANCELLED' &&
+    (order.paymentStatus === 'PENDING' || order.paymentStatus === 'FAILED') &&
+    !order.delhiveryWaybill &&
+    !order.trackingNumber;
+  const qc = useQueryClient();
+  const del = useMutation({
+    mutationFn: () => adminApi.deleteOrder(order.id),
+    onSuccess: (r) => {
+      toast.success(`Order ${r.orderNumber} deleted`);
+      onDeleted?.();
+      qc.invalidateQueries({ queryKey: ['admin-orders'] });
+      qc.invalidateQueries({ queryKey: ['admin-order-alerts'] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Could not delete'),
+  });
 
   const sync = useOrderAction(
     order.id,
@@ -261,7 +283,7 @@ export function AdminOrderQuickActions({ order }: { order: StoreOrder }) {
     },
   );
 
-  if (closed && !(order.status === 'CANCELLED' && order.cancelReason)) return null;
+  if (closed && !(order.status === 'CANCELLED' && (order.cancelReason || canDelete))) return null;
 
   return (
     <section className="space-y-2 rounded-2xl border border-forest/10 bg-white p-4 shadow-sm">
@@ -304,6 +326,20 @@ export function AdminOrderQuickActions({ order }: { order: StoreOrder }) {
             className={cn(btn, 'border border-red-200 text-red-700')}
           >
             <XCircle size={14} /> Cancel order
+          </button>
+        ) : null}
+        {canDelete ? (
+          <button
+            type="button"
+            disabled={del.isPending}
+            onClick={() =>
+              confirm(
+                `Delete order ${order.orderNumber}?\n\nIt was cancelled and never paid. This removes it for good.`,
+              ) && del.mutate()
+            }
+            className={cn(btn, 'border border-red-200 text-red-700')}
+          >
+            <Trash2 size={14} /> {del.isPending ? 'Deleting…' : 'Delete order'}
           </button>
         ) : null}
       </div>

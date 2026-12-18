@@ -30,6 +30,7 @@ type Props = {
   onRefund: () => void;
   onCollectCod?: () => void;
   statusControls: React.ReactNode;
+  onDeleted?: () => void;
 };
 
 function Card({
@@ -71,6 +72,7 @@ export function AdminOrderWorkspace({
   onRefund,
   onCollectCod,
   statusControls,
+  onDeleted,
 }: Props) {
   const address = [
     order.shippingAddress,
@@ -157,6 +159,8 @@ export function AdminOrderWorkspace({
           ) : null}
         </header>
 
+        <AdminOrderQuickActions order={order} onDeleted={onDeleted} />
+
         {!closed ? (
           <>
             {order.deliveryMethod === 'SAME_DAY' ? (
@@ -183,8 +187,6 @@ export function AdminOrderWorkspace({
             )}
           </>
         ) : null}
-
-        <AdminOrderQuickActions order={order} />
 
         <AdminOrderProducts order={order} compact />
 

@@ -199,6 +199,8 @@ export const adminApi = {
   collectCodBalance: (id: string) =>
     api.post<{ order: StoreOrder }>(`/api/admin/orders/${id}/collect-cod`, {}, t()),
   /** Cancel; refunds online money via Razorpay unless refundMoney=false. */
+  deleteOrder: (id: string) =>
+    api.delete<{ ok: boolean; id: string; orderNumber: string }>(`/api/admin/orders/${id}`, t()),
   refundOrder: (id: string, body: { refundMoney?: boolean; reason?: string } = {}) =>
     api.post<{
       order: StoreOrder;

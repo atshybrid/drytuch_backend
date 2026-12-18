@@ -425,6 +425,39 @@ export class StoreOrdersService {
     };
   }
 
+  /**
+   * Remove a cancelled order that never took money (no prepay, no payment,
+   * no courier booking). Paid orders stay for GST and refund history.
+   */
+  async deleteUnpaidCancelled(orderId: string) {
+    const tenantId = await this.tenant.getTenantId();
+    const order = await this.prisma.storeOrder.findFirst({
+      where: { id: orderId, tenantId },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        paymentStatus: true,
+        delhiveryWaybill: true,
+        trackingNumber: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status !== 'CANCELLED') {
+      throw new BadRequestException('Cancel the order first, then delete it.');
+    }
+    if (order.paymentStatus !== 'PENDING' && order.paymentStatus !== 'FAILED') {
+      throw new BadRequestException(
+        'This order took a payment, so it stays for GST and refund records.',
+      );
+    }
+    if (order.delhiveryWaybill || order.trackingNumber) {
+      throw new BadRequestException('This order had a courier booking, so it stays in history.');
+    }
+    await this.prisma.storeOrder.delete({ where: { id: order.id } });
+    return { ok: true, id: order.id, orderNumber: order.orderNumber };
+  }
+
   async updateStatus(orderId: string, dto: AdminOrderStatusDto) {
     const tenantId = await this.tenant.getTenantId();
     const existing = await this.prisma.storeOrder.findFirst({

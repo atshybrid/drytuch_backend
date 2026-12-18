@@ -382,6 +382,12 @@ export class StoreAdminController {
     return this.payments.fetchRazorpayStatus(id);
   }
 
+  @Delete('orders/:id')
+  @ApiOperation({ summary: 'Delete a cancelled order that was never paid' })
+  deleteOrder(@Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.deleteUnpaidCancelled(id);
+  }
+
   @Patch('orders/:id/status')
   @ApiOperation({ summary: 'Update order status / tracking' })
   updateOrderStatus(

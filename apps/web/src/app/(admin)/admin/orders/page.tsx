@@ -418,6 +418,10 @@ export default function AdminOrdersPage() {
               </div>
             ) : order ? (
               <AdminOrderWorkspace
+                onDeleted={() => {
+                  setSelected(null);
+                  setMobileDetailOpen(false);
+                }}
                 order={order}
                 unpaid={Boolean(unpaidSelected)}
                 pickupLocations={pickupLocations}
