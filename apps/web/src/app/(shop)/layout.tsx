@@ -1,3 +1,4 @@
+import { StoreJsonLd } from '@/components/shop/store-jsonld';
 import type { Metadata, Viewport } from 'next';
 import { dehydrate, QueryClient } from '@tanstack/react-query';
 import { ShopChrome } from '@/components/shop/shop-chrome';
@@ -8,6 +9,8 @@ import { StoreConfigBoundary } from '@/components/shop/store-config-boundary';
 import {
   fetchStoreConfig,
   fetchStoreConfigForClient,
+  resolveSiteUrl,
+  tenantBrandLabel,
 } from '@/lib/api/server';
 import { buildStorePageMetadataAsync } from '@/lib/store-seo';
 import { themeIdForStore, themeSkinForStore } from '@/lib/store-theme';
@@ -98,6 +101,9 @@ export default async function ShopLayout({
 
   return (
     <StoreConfigBoundary state={dehydrate(qc)}>
+      {store ? (
+        <StoreJsonLd store={store} siteUrl={await resolveSiteUrl(store)} brand={tenantBrandLabel(store)} />
+      ) : null}
       <GoogleAnalytics gaId={store?.googleAnalyticsId} />
       <MetaPixel pixelId={store?.metaPixelId} />
       <div className="app-shell shop-product-bg flex min-h-dvh flex-col">
