@@ -286,22 +286,36 @@ export class StoreSameDayService {
     try {
       parsed = JSON.parse(rawBody) as Record<string, unknown>;
     } catch {
+      this.logger.warn(`Borzo webhook: invalid JSON (${rawBody.length} bytes)`);
       throw new BadRequestException('invalid json');
     }
     const orderBlock = (parsed.order ?? {}) as Record<string, unknown>;
     const borzoId = String(orderBlock.order_id ?? '').trim();
-    if (!borzoId) return { ignored: true, reason: 'no order_id' };
+    // Log ids and statuses only — never the body, addresses, phones or signature.
+    // warn level: main.ts only prints warn/error, and Borzo sends a few calls per order.
+    const tag = `Borzo webhook #${borzoId || '-'} event=${String(parsed.event_type ?? '-')} status=${String(orderBlock.status ?? '-')}`;
+    if (!borzoId) {
+      this.logger.warn(`${tag}: ignored, no order_id`);
+      return { ignored: true, reason: 'no order_id' };
+    }
 
     const order = await this.prisma.storeOrder.findFirst({
       where: { courierProvider: 'BORZO', courierOrderId: borzoId },
     });
-    if (!order) return { ignored: true, reason: 'order not found' };
+    if (!order) {
+      this.logger.warn(`${tag}: ignored, no store order booked with this Borzo id`);
+      return { ignored: true, reason: 'order not found' };
+    }
 
     const { callbackSecret } = await this.loadConfig(order.tenantId);
     if (!verifyBorzoSignature(rawBody, signature, callbackSecret)) {
+      this.logger.warn(
+        `${tag} order=${order.orderNumber}: rejected, ${signature ? 'signature does not match the callback secret' : 'no X-DV-Signature header'}${callbackSecret ? '' : ' (no callback secret saved)'}`,
+      );
       throw new BadRequestException('Invalid Borzo signature');
     }
     await this.recordBorzo(order.id, order.tenantId, mapBorzoOrder(orderBlock));
+    this.logger.warn(`${tag} order=${order.orderNumber}: saved`);
     return { ok: true, orderId: order.id };
   }
 
