@@ -133,7 +133,6 @@ export function MobileAdminShell({
   useEffect(() => setMenuOpen(false), [pathname]);
   const { unpaidCount, browserOk, enableBrowserNotifications } = useAdminOrderAlertsContext();
   const brandSlug = adminBrandSlug(storeLabel);
-  const sidebarBg = ADMIN_THEME[themeId].sidebarBg;
 
   useEffect(() => {
     applyAdminThemeVars(themeId);
@@ -182,7 +181,7 @@ export function MobileAdminShell({
   return (
     <div className="font-sans antialiased">
       <div className="nc-admin-shell">
-        <aside className="nc-sidebar" style={{ background: sidebarBg }}>
+        <aside className="nc-sidebar">
           <Link href="/admin" className="nc-sb-logo">
             {brandSlug}
             <span className="dot">.</span>admin
@@ -220,7 +219,7 @@ export function MobileAdminShell({
 
         <div className="nc-main">
           <header className="nc-topbar">
-            <div className="nc-topbar-title">{title}</div>
+            <div className="nc-topbar-title sr-only">{title}</div>
             <div className="flex items-center gap-2 sm:gap-3">
               <Link
                 href="/"

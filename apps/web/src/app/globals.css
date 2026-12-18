@@ -2957,3 +2957,41 @@ html[data-store-skin='bloom-craft'] .shop-product-bg {
   .bloom-pop { animation: none; transform: none; }
   .bloom-sheet, .bloom-scrim { animation: none; }
 }
+
+/* Store admin on laptops: light app-style sidebar, no second title bar */
+@media (min-width: 981px) {
+  html[data-admin-theme] .nc-sidebar {
+    background: var(--nc-panel);
+    color: var(--nc-ink);
+    border-right: 1px solid var(--nc-line);
+  }
+  html[data-admin-theme] .nc-sb-link {
+    color: var(--nc-ink-soft);
+    border-radius: 12px;
+  }
+  html[data-admin-theme] .nc-sb-link:hover {
+    background: var(--nc-paper);
+    color: var(--nc-ink);
+  }
+  html[data-admin-theme] .nc-sb-link.active {
+    background: var(--nc-ink);
+    color: var(--nc-paper);
+  }
+  html[data-admin-theme] .nc-sb-section {
+    color: var(--nc-ink-soft);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  html[data-admin-theme] .nc-sb-foot {
+    border-top-color: var(--nc-line);
+  }
+  html[data-admin-theme] .nc-sb-foot .text-white\/50 {
+    color: var(--nc-ink-soft);
+  }
+  html[data-admin-theme] .nc-topbar {
+    justify-content: flex-end;
+    border-bottom: 0;
+    background: transparent;
+    height: 64px;
+  }
+}
