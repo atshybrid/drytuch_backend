@@ -133,6 +133,22 @@ export class CreateStoreOrderDto {
   @IsIn(['STANDARD', 'SAME_DAY'])
   deliveryMethod?: 'STANDARD' | 'SAME_DAY';
 
+  @ApiPropertyOptional({ example: 17.4035, description: 'Customer GPS latitude — exact same-day rider price' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  shippingLat?: number;
+
+  @ApiPropertyOptional({ example: 78.3804, description: 'Customer GPS longitude' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  shippingLng?: number;
+
   @ApiPropertyOptional({ description: 'Meta _fbc cookie for CAPI deduplication' })
   @IsOptional()
   @IsString()
@@ -203,6 +219,22 @@ export class ShippingCalculateQueryDto {
   @IsOptional()
   @IsString()
   city?: string;
+
+  @ApiPropertyOptional({ example: 17.4035, description: 'Customer GPS latitude — exact same-day rider price' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  lat?: number;
+
+  @ApiPropertyOptional({ example: 78.3804, description: 'Customer GPS longitude' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  lng?: number;
 
   @ApiPropertyOptional({ example: 'Telangana' })
   @IsOptional()

@@ -144,6 +144,8 @@ export class StoreOrdersService {
         address: dto.shippingAddress,
         city: dto.shippingCity,
         hasDropship: products.some((p) => p.fulfillmentType === 'DROPSHIP'),
+        lat: dto.shippingLat,
+        lng: dto.shippingLng,
       });
       if (!q.available || q.fee == null) {
         throw new BadRequestException(q.reason || 'Same-day delivery is not available for this order');
@@ -208,6 +210,9 @@ export class StoreOrdersService {
           shippingCity: dto.shippingCity,
           shippingState: dto.shippingState,
           shippingPincode: dto.shippingPincode,
+          ...(dto.shippingLat != null && dto.shippingLng != null
+            ? { shippingLat: dto.shippingLat, shippingLng: dto.shippingLng }
+            : {}),
           subtotal,
           shippingFee,
           discountAmount,

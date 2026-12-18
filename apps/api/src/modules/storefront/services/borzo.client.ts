@@ -16,6 +16,9 @@ export type BorzoPointInput = {
   name?: string;
   note?: string;
   clientOrderId?: string;
+  /** Exact GPS point — Borzo prices and routes to this instead of geocoding the text */
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type BorzoOrderInput = {
@@ -101,6 +104,9 @@ export class BorzoClient {
       contact_person: { phone: borzoPhone(p.phone), ...(p.name ? { name: p.name } : {}) },
       ...(p.note ? { note: p.note.slice(0, 500) } : {}),
       ...(p.clientOrderId ? { client_order_id: p.clientOrderId } : {}),
+      ...(Number.isFinite(p.latitude) && Number.isFinite(p.longitude)
+        ? { latitude: String(p.latitude), longitude: String(p.longitude) }
+        : {}),
     });
     return {
       matter: input.matter.slice(0, 300),

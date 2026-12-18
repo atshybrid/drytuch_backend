@@ -178,6 +178,8 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [pinLoading, setPinLoading] = useState(false);
   const [locLoading, setLocLoading] = useState(false);
+  /** GPS pin from "use my location" — dropped as soon as the address is edited by hand */
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const [form, setForm] = useState<Profile>(emptyProfile);
   const [saved, setSaved] = useState<Profile | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -276,6 +278,8 @@ export default function CheckoutPage() {
       form.shippingState,
       items.map((i) => `${i.productId}:${i.quantity}`).join(','),
       deliveryMethod,
+      pin?.lat,
+      pin?.lng,
     ],
     queryFn: () =>
       storeApi.shipping(cartTotal, appliedCoupon, {
@@ -285,6 +289,7 @@ export default function CheckoutPage() {
         deliveryMethod,
         address: form.shippingAddress.trim() || undefined,
         city: form.shippingCity.trim() || undefined,
+        ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
       }),
     enabled: cartTotal > 0,
     placeholderData: (prev) => prev,
@@ -372,6 +377,7 @@ export default function CheckoutPage() {
         return;
       }
       setForm((f) => ({ ...f, ...geo }));
+      setPin({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       if (geo.shippingPincode && geo.shippingPincode.length === 6 && !geo.shippingCity) {
         const loc = await lookupPincode(geo.shippingPincode);
         if (loc) {
@@ -410,6 +416,9 @@ export default function CheckoutPage() {
 
   function setField<K extends keyof Profile>(key: K, value: Profile[K]) {
     setForm((f) => ({ ...f, [key]: value }));
+    if (key === 'shippingAddress' || key === 'shippingCity' || key === 'shippingPincode') {
+      setPin(null);
+    }
   }
 
   async function onPincodeChange(value: string) {
@@ -575,6 +584,7 @@ export default function CheckoutPage() {
         items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
         couponCode: appliedCoupon,
         deliveryMethod,
+        ...(pin ? { shippingLat: pin.lat, shippingLng: pin.lng } : {}),
         ...metaAttribution,
         ...(customNotes ? { notes: customNotes } : {}),
       };
@@ -1127,6 +1137,23 @@ export default function CheckoutPage() {
                     </span>
                   </button>
                 </div>
+                {sameDaySelected ? (
+                  pin ? (
+                    <p className="mt-2 text-[11px] text-muted">
+                      Rider price is for your exact location.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={locLoading}
+                      onClick={() => void fillFromLocation()}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-meadow/60 px-3 py-1.5 text-[12px] font-semibold text-forest disabled:opacity-60"
+                    >
+                      <MapPin size={14} aria-hidden />
+                      {locLoading ? 'Finding you…' : 'Use my location for the exact rider price'}
+                    </button>
+                  )
+                ) : null}
               </div>
             ) : null}
 

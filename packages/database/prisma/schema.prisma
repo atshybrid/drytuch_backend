@@ -2277,6 +2277,9 @@ model StoreOrder {
   trackingNumber          String?            @map("tracking_number") @db.VarChar(100)
   trackingUrl             String?            @map("tracking_url") @db.VarChar(500)
   delhiveryWaybill        String?            @map("delhivery_waybill") @db.VarChar(50)
+  /// Customer GPS pin from checkout — exact same-day rider drop
+  shippingLat             Float?             @map("shipping_lat")
+  shippingLng             Float?             @map("shipping_lng")
   delhiveryStatus         String?            @map("delhivery_status") @db.VarChar(50)
   pickupLocationId        String?            @map("pickup_location_id") @db.Uuid
   /// Manual package size (admin sets before Delhivery ship)

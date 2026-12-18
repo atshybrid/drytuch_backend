@@ -77,12 +77,19 @@ export const storeApi = {
       deliveryMethod?: 'STANDARD' | 'SAME_DAY';
       address?: string;
       city?: string;
+      /** Customer GPS pin — exact same-day rider price */
+      lat?: number;
+      lng?: number;
     },
   ) => {
     const q = new URLSearchParams({ subtotal: String(subtotal) });
     if (opts?.deliveryMethod) q.set('deliveryMethod', opts.deliveryMethod);
     if (opts?.address) q.set('address', opts.address);
     if (opts?.city) q.set('city', opts.city);
+    if (opts?.lat != null && opts?.lng != null) {
+      q.set('lat', opts.lat.toFixed(6));
+      q.set('lng', opts.lng.toFixed(6));
+    }
     if (couponCode) q.set('couponCode', couponCode);
     if (opts?.pincode) q.set('pincode', opts.pincode);
     if (opts?.state) q.set('state', opts.state);

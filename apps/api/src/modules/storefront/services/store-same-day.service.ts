@@ -71,7 +71,15 @@ export class StoreSameDayService {
    */
   async quote(
     tenantId: string,
-    input: { pincode?: string | null; merchandise: number; address?: string | null; city?: string | null; hasDropship?: boolean },
+    input: {
+      pincode?: string | null;
+      merchandise: number;
+      address?: string | null;
+      city?: string | null;
+      hasDropship?: boolean;
+      lat?: number | null;
+      lng?: number | null;
+    },
   ) {
     const { cfg, borzo } = await this.loadConfig(tenantId);
     const elig = sameDayEligibility(cfg, { pincode: input.pincode, hasDropship: input.hasDropship });
@@ -83,7 +91,7 @@ export class StoreSameDayService {
       cfg.feeMode === 'LIVE' &&
       borzo &&
       flat > 0 &&
-      input.address?.trim() &&
+      (input.address?.trim() || (input.lat != null && input.lng != null)) &&
       cfg.pickup.address
     ) {
       try {
@@ -95,6 +103,8 @@ export class StoreSameDayService {
           drop: {
             address: [input.address, input.city, input.pincode].filter(Boolean).join(', '),
             phone: '9999999999',
+            latitude: input.lat,
+            longitude: input.lng,
           },
         });
         if (q.amount > 0) {
@@ -206,6 +216,8 @@ export class StoreSameDayService {
           name: order.customerName,
           note: [input.note, `Order ${order.orderNumber}. Prepaid — do not collect cash.`].filter(Boolean).join(' '),
           clientOrderId: order.orderNumber,
+          latitude: order.shippingLat,
+          longitude: order.shippingLng,
         },
       });
     } catch (e) {

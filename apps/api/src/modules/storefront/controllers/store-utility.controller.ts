@@ -101,6 +101,8 @@ export class StoreUtilityController {
       address: query.address,
       city: query.city,
       hasDropship: dropshipCount > 0,
+      lat: query.lat,
+      lng: query.lng,
     });
     const useSameDay = query.deliveryMethod === 'SAME_DAY' && sameDay.available && sameDay.fee != null;
     const quote = useSameDay
