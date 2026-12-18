@@ -443,13 +443,13 @@ export function DelhiveryEcomSettings({ showTiers = false, className }: Props) {
                 <span className="text-caption leading-snug">
                   Checkout asks Delhivery for the real charge from your default pickup pincode to the
                   customer&apos;s pincode, using product weights (0.5 kg if a product has none). The
-                  free-shipping rules below still apply. If Delhivery does not answer, the base fee is used.
+                  free-shipping rules below still apply. The minimum fee below is always the lowest charge, and is used if Delhivery does not answer.
                 </span>
               ) : null}
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-xs text-muted">
-                {form.shippingChargeMode === 'LIVE' ? 'Fallback shipping fee (₹)' : 'Base shipping fee (₹)'}
+                {form.shippingChargeMode === 'LIVE' ? 'Minimum shipping fee (₹)' : 'Base shipping fee (₹)'}
                 <input
                   type="number"
                   min={0}

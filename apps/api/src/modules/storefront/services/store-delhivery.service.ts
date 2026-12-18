@@ -209,9 +209,11 @@ export class StoreDelhiveryService {
       }
     }
 
+    // LIVE: courier price, but never below the store's shipping fee (it is the minimum).
+    const flatFee = Number(settings?.shippingFee ?? 49);
     const quote = calculateTieredShippingFee({
       merchandiseAmount: params.subtotal,
-      baseFee: live ? live.fee : Number(settings?.shippingFee ?? 49),
+      baseFee: live ? Math.max(live.fee, flatFee) : flatFee,
       freeShippingMin: Number(settings?.freeShippingMin ?? 499),
       chargeMode,
       tiers,
