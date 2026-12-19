@@ -3246,7 +3246,9 @@ html[data-store-skin='bloom-craft'] .shop-product-bg {
 /* Bloom product page */
 .bloom-pd-stage {
   position: relative;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 1 / 1;
+  max-height: min(78dvh, 640px);
+  width: 100%;
   overflow: hidden;
   border-radius: 28px;
   background: var(--bloom-petal);

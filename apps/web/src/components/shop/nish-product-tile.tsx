@@ -60,7 +60,7 @@ export function NishProductTile({
     <article className="nish-tile group flex flex-col">
       <Link
         href={`/products/${product.slug}`}
-        className="relative block aspect-4/5 overflow-hidden rounded-xl bg-meadow"
+        className="relative block aspect-square overflow-hidden rounded-xl bg-meadow"
       >
         {product.image ? (
           <SafeImage

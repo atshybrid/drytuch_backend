@@ -48,7 +48,7 @@ export function BloomProductCard({
   return (
     <article className={cn('bloom-card group', className)}>
       <Link href={`/products/${product.slug}`} className="block">
-        <div className="relative aspect-[4/5] overflow-hidden rounded-[20px] bg-[var(--bloom-petal)]">
+        <div className="relative aspect-square overflow-hidden rounded-[20px] bg-[var(--bloom-petal)]">
           {product.image ? (
             <SafeImage src={product.image} alt={name} fill priority={priority} className="transition-transform duration-500 group-hover:scale-[1.03]" />
           ) : null}

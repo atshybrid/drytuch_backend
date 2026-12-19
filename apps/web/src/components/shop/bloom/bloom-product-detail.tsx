@@ -178,9 +178,9 @@ export function BloomProductDetail({ product: p, related }: { product: StoreProd
           </Link>
         </nav>
 
-        <div className="grid gap-6 md:grid-cols-[1.05fr_1fr] md:gap-12">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-12">
           {/* Gallery */}
-          <div className="md:sticky md:top-24 md:self-start">
+          <div className="min-w-0 md:sticky md:top-24 md:self-start">
             <div className="bloom-pd-stage">
               {showVideo && video ? (
                 video.kind === 'file' ? (
@@ -195,7 +195,7 @@ export function BloomProductDetail({ product: p, related }: { product: StoreProd
                   />
                 )
               ) : images[active] ? (
-                <SafeImage key={images[active]} src={images[active]} alt={name} fill priority zoom />
+                <SafeImage key={images[active]} src={images[active]} alt={name} fill priority fit="contain" />
               ) : null}
               {off > 0 ? <span className="bloom-pd-off">{off}% off</span> : null}
             </div>
