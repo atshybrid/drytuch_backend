@@ -57,6 +57,8 @@ export class StoreOrderLifecycleService implements OnModuleInit {
   private readonly logger = new Logger(StoreOrderLifecycleService.name);
   private readonly cashfree = new CashfreePgClient();
   private sweeping = false;
+  /** Last Meta Purchase retry per order, so a failing order is retried at most hourly. */
+  private readonly metaRetryAt = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -424,11 +426,38 @@ export class StoreOrderLifecycleService implements OnModuleInit {
     try {
       await this.reconcileRecent();
       await this.autoCancelUnpaid();
+      await this.retryMetaPurchases();
     } catch (e) {
       this.logger.warn(`order sweep: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       this.sweeping = false;
     }
+  }
+
+  /**
+   * Paid orders whose Purchase never reached Meta (token missing at the time, Meta down, …).
+   * Meta drops events older than 7 days, so only the last 6 days are retried.
+   */
+  private async retryMetaPurchases() {
+    const now = Date.now();
+    const orders = await this.prisma.storeOrder.findMany({
+      where: {
+        metaCapiSentAt: null,
+        status: { not: 'CANCELLED' },
+        paymentStatus: { in: ['PAID', 'PARTIAL'] },
+        createdAt: { gte: new Date(now - 6 * 24 * 3600_000), lte: new Date(now - 10 * 60_000) },
+      },
+      select: { id: true, tenantId: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    for (const o of orders) {
+      const last = this.metaRetryAt.get(o.id) ?? 0;
+      if (now - last < 3600_000) continue;
+      this.metaRetryAt.set(o.id, now);
+      await this.metaCapi.sendPurchaseForOrder(o.id, o.tenantId, o.createdAt).catch(() => undefined);
+    }
+    if (this.metaRetryAt.size > 500) this.metaRetryAt.clear();
   }
 
   /** Orders where checkout started in the last 72h but we never heard back. */

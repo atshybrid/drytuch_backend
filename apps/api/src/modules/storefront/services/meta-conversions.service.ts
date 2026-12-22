@@ -27,7 +27,11 @@ export class MetaConversionsService {
     return id;
   }
 
-  async sendPurchaseForOrder(orderId: string, tenantId: string): Promise<void> {
+  /**
+   * @param eventAt when the purchase happened; retries pass the order time so Meta credits the right
+   * day (Meta only accepts events up to 7 days old).
+   */
+  async sendPurchaseForOrder(orderId: string, tenantId: string, eventAt?: Date): Promise<void> {
     const order = await this.prisma.storeOrder.findFirst({
       where: { id: orderId, tenantId },
       include: { items: true },
@@ -71,7 +75,7 @@ export class MetaConversionsService {
     }
 
     const eventId = metaPurchaseEventId(order.id);
-    const eventTime = Math.floor(Date.now() / 1000);
+    const eventTime = Math.floor(Math.min(Date.now(), (eventAt ?? new Date()).getTime()) / 1000);
     const domain = settings?.customDomain?.trim();
     const eventSourceUrl = domain
       ? `https://${domain}/track?orderNumber=${encodeURIComponent(order.orderNumber)}&email=${encodeURIComponent(order.customerEmail)}`
