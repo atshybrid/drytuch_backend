@@ -24,11 +24,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   try {
     const { product: p } = await fetchProductBySlug(slug);
-    const rawTitle = p.metaTitle || `${p.name} | ${brand}`;
-    const rawDescription =
+    // Price in the search title: shoppers comparing results click the one that shows a price.
+    const price = Number(p.price) > 0 && p.stock > 0 ? `₹${Math.round(Number(p.price)).toLocaleString('en-IN')}` : null;
+    let base = (p.metaTitle || p.name).replace(/[*#_`]+/g, '').trim();
+    if (price && base.length > 52) base = base.split(/\s[–-]\s/)[0].trim();
+    const rawTitle = price ? `${base} – ${price} | ${brand}` : p.metaTitle || `${p.name} | ${brand}`;
+    const baseDescription = (
       p.metaDescription ||
-      p.description?.slice(0, 160) ||
-      `Buy ${p.name} online from ${brand}.`;
+      p.description?.slice(0, 200) ||
+      `Buy ${p.name} online from ${brand}.`
+    )
+      .replace(/[#*_`>]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 150);
+    const rawDescription = price && !baseDescription.includes('₹') ? `${price} · ${baseDescription}` : baseDescription;
     const title = sanitizeTenantSeoText(rawTitle, brand);
     const description = sanitizeTenantSeoText(rawDescription, brand);
     const images = p.image

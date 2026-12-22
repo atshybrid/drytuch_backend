@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Facebook, Instagram, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { storeApi } from '@/lib/api/store';
 import { storeFacts } from '@/lib/store-facts';
+import { flowerPages } from '@/lib/flower-pages';
 import { ChenilleFlower } from '@/components/shop/bloom/chenille-stem';
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
@@ -46,6 +47,11 @@ export function BloomFooter() {
 
           <FootCol title="Shop">
             <FootLink href="/products">All bouquets</FootLink>
+            {flowerPages(f, null).map((fp) => (
+              <FootLink key={fp.slug} href={`/flowers/${fp.slug}`}>
+                {fp.slug === 'forever-flowers' ? 'Forever flowers' : `Flower delivery${f.city ? ` in ${f.city}` : ''}`}
+              </FootLink>
+            ))}
             {cats.map((c) => (
               <FootLink key={c.slug} href={`/products?category=${c.slug}`}>
                 {c.name}

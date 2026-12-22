@@ -386,3 +386,14 @@ export async function fetchAllProductSlugs() {
   }>('/api/products?limit=100');
   return data.products ?? [];
 }
+
+/** Lowest price among in-stock products, for "from ₹…" in page titles. Null if none. */
+export async function fetchLowestInStockPrice(): Promise<number | null> {
+  const data = await serverGet<{ products: Array<{ price: number | string; stock: number }> }>(
+    '/api/products?limit=100',
+  );
+  const prices = (data.products ?? [])
+    .filter((p) => p.stock > 0 && Number(p.price) > 0)
+    .map((p) => Number(p.price));
+  return prices.length ? Math.min(...prices) : null;
+}

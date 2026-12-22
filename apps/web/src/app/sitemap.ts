@@ -1,3 +1,5 @@
+import { flowerPages } from '@/lib/flower-pages';
+import { storeFacts } from '@/lib/store-facts';
 import type { MetadataRoute } from 'next';
 import {
   fetchAllProductSlugs,
@@ -46,6 +48,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (storeHasOccasions(fullStore)) {
     for (const o of OCCASIONS) {
       staticRoutes.push({ url: `${siteUrl}/gifts/${o.slug}`, changeFrequency: 'weekly', priority: 0.8 });
+    }
+    for (const fp of flowerPages(storeFacts(fullStore), null)) {
+      staticRoutes.push({ url: `${siteUrl}/flowers/${fp.slug}`, changeFrequency: 'weekly', priority: 0.9 });
     }
   }
 
