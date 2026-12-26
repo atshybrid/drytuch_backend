@@ -66,7 +66,7 @@ export function BeeJourney() {
       vw = document.documentElement.clientWidth;
       vh = window.innerHeight;
       rootTop = root.getBoundingClientRect().top + window.scrollY;
-      size = clamp(vw * 0.2, 148, 270);
+      size = clamp(vw * 0.2, 132, 270);
       const px = Math.round(size * Math.min(window.devicePixelRatio || 1, 2));
       if (canvas.width !== px) {
         canvas.width = canvas.height = px;

@@ -53,7 +53,8 @@ function contactShadow(data, { width, height }) {
       const i = (y * width + x) * 4;
       if (x >= lo - 2 && x <= hi + 2 && y <= foot + 2 && !isShadow(i)) continue;
       const r = Math.hypot((x - mid) / (w * 0.98), (y - foot + w * 0.05) / (w * 0.27));
-      data[i + 3] = Math.round(data[i + 3] * (1 - smooth(0.45, 1, r)));
+      const edge = smooth(0, 40, height - 1 - y) * smooth(0, 40, Math.min(x, width - 1 - x));
+      data[i + 3] = Math.round(data[i + 3] * (1 - smooth(0.45, 1, r)) * edge);
       // warm brown, because a black shadow turns olive on yellow
       data[i] = 96;
       data[i + 1] = 44;

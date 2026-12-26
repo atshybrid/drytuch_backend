@@ -367,7 +367,7 @@ html[data-store-theme='hexbee'] {
   }
   .hb-still {
     position: absolute;
-    width: clamp(148px, 20vw, 270px);
+    width: clamp(132px, 20vw, 270px);
     max-width: none;
     height: auto;
     left: 0;
@@ -575,7 +575,7 @@ html[data-store-theme='hexbee'] {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px;
-    margin-top: 80px;
+    margin-top: 28px;
   }
   .hb-jar {
     display: flex;
@@ -594,7 +594,10 @@ html[data-store-theme='hexbee'] {
     }
     .hb-stop {
       left: 50%;
-      top: 9%;
+      top: 31%; /* the lid of the 250 g jar */
+    }
+    &:has(.is-photo) .hb-stop {
+      top: 5%;
     }
   }
   .hb-jar-info {
@@ -1553,7 +1556,7 @@ html[data-store-theme='hexbee'] {
     }
     .hb-jar-row {
       gap: 8px;
-      margin-top: 66px;
+      margin-top: 40px;
     }
     .hb-jar {
       min-height: 0;
