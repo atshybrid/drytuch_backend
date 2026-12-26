@@ -1,6 +1,6 @@
 """HexBee bee sprites. Everything is modelled here, no outside assets.
 Run: nice Blender -b -P bee.py -- <outdir> <job> [size] [samples]
-Jobs: test, fly (yaw x wing phases), land
+Jobs: test, fly (yaw x wing phases), land, walk (seen from above, for the bees on the comb)
 """
 import bpy, sys, math, random, os
 from mathutils import Vector, Matrix, noise
@@ -586,3 +586,26 @@ elif JOB == 'land':
         head_e.rotation_euler = (0, R(24 + 3 * math.cos(2 * math.pi * i / n)), R(4 * s))
         view(34, 17, dist=6.0, target=(-0.10, 0, -0.05))
         shoot(f'land_{i}')
+elif JOB == 'walk':
+    n = int(argv[4]) if len(argv) > 4 else 4
+    pose_wings_folded()
+    for i in range(n):
+        random.seed(11)
+        ph = 2 * math.pi * i / n
+        pose = {}
+        # two sets of three legs step in turn; build_legs mirrors, so each side is built on its own
+        made = []
+        for sy in (-1, 1):
+            for k, (name, pts) in enumerate(LEG_LAND.items()):
+                st = math.sin(ph + math.pi * ((k + (sy > 0)) % 2))
+                up = max(0, math.cos(ph + math.pi * ((k + (sy > 0)) % 2)))
+                pose = {name: [(x + .10 * st * w, y, z + .06 * up * w) for (x, y, z), w in zip(pts, (0, .45, .9, 1))]}
+                new = build_legs(pose)
+                for o in new:
+                    b = [o.matrix_world @ Vector(c_) for c_ in o.bound_box]
+                    if sum(v.y for v in b) * sy < 0: bpy.data.objects.remove(o)
+                    else: o.parent = root; made.append(o)
+        abd.rotation_euler = (0, 0, R(3 * math.sin(ph)))
+        view(0, 80, dist=6.6, target=(-0.12, 0, 0))
+        shoot(f'walk_{i}')
+        for o in made: bpy.data.objects.remove(o)

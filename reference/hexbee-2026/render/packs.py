@@ -1,6 +1,6 @@
 """HexBee packs: honey jars, ghee jars, oil bottles, the honey dipper and honeycomb.
 Run: nice Blender -b -P packs.py -- <outdir> <job> <labels dir> [size] [samples]
-Jobs: hero | honey500 | honey250 | ghee500 | ghee1000 | oil_<kind>
+Jobs: jar_empty | jar_full | frame_comb (the hero: honey runs from the comb into the jar) | honey500 | honey250 | ghee500 | ghee1000 | oil_<kind>
 """
 import bpy, sys, math, os, random
 from mathutils import Vector, noise
@@ -133,7 +133,7 @@ def jar(r=.80, h=1.62, label_png=None, fill=.86, content=HONEY, open_top=False, 
     top = h * fill if not open_top else h * .93
     c = rounded([(0, t + .03 - e), (r - t + e, t + .03 - e), (r - t + e, top), ], .11, 8)
     c += [(r - t + e, top + .02), (r - t - .03, top), (0, top)]
-    lathe('fill', c, content)
+    if content: lathe('fill', c, content)
     if label_png: label(r + .008, lab[0], lab[1], label_png, arc)
     if not open_top: lid(neck + .075, h + .13, .36, lidmat or WOOD)
     return h, neck
@@ -221,6 +221,65 @@ def comb(loc, rot, cols=7, rows=6, s=.155, depth=.34):
     return e
 
 
+def frame_comb(z_bar=3.90, half=1.36, deep=1.14, s=.106, depth=.26):
+    """Natural comb hanging from a wooden hive bar, with honey running to its lowest point (x = 0)."""
+    wax = principled('wax', (.86, .47, .075), .38, Subsurface_Weight=.6, Subsurface_Scale=.06)
+    cap = principled('cap', (.74, .36, .085), .5, Subsurface_Weight=.6, Subsurface_Scale=.06)
+    HONEY_THIN.node_tree.nodes['Volume Absorption'].inputs['Density'].default_value = .45
+    syrup = principled('syrup', (.86, .25, .006), .05, Transmission_Weight=.35, IOR=1.49, Subsurface_Weight=.5, Subsurface_Scale=.12, Coat_Weight=1)
+    wb, hb, cb = bmesh.new(), bmesh.new(), bmesh.new()
+    y0 = depth / 2
+    edge = lambda x: z_bar - deep * max(0, 1 - (abs(x) / half) ** 2.2) ** .5 + .16 * min(1, abs(x) * 3) * noise.noise(Vector((x * 2.1, 1, 5)))
+    def ring(b, x, z, rad, y): return [b.verts.new((x + rad * math.cos(R(30 + 60 * i)), y, z + rad * math.sin(R(30 + 60 * i)))) for i in range(6)]
+    def skin(b, *rs):
+        for p, q in zip(rs, rs[1:]):
+            for i in range(6): b.faces.new((p[i], p[(i + 1) % 6], q[(i + 1) % 6], q[i]))
+    w = s * math.sqrt(3); n = int(half / w) + 2
+    for row in range(int(deep / (s * 1.5)) + 2):
+        for q in range(-n, n + 1):
+            x = w * (q + .5 * (row % 2)); z = z_bar - s * .4 - row * s * 1.5
+            if abs(x) > half or z - s * .5 < edge(x): continue
+            f = -y0 + random.uniform(-.012, .012) + .05 * (abs(x) / half) ** 2
+            u = (z_bar - z) / deep + .16 * noise.noise(Vector((x * 1.8, z * 1.8, 2)))
+            i0 = ring(wb, x, z, s * .85, y0 - .06)
+            skin(wb, ring(wb, x, z, s * 1.001, y0), ring(wb, x, z, s * 1.001, f), ring(wb, x, z, s * .87, f), i0); wb.faces.new(i0)
+            if u < .30:   # sealed honey under the bar
+                a, b_, c_ = ring(cb, x, z, s * .90, f + .01), ring(cb, x, z, s * .78, f - .016), ring(cb, x, z, s * .4, f - .026 + random.uniform(-.006, .006))
+                skin(cb, a, b_, c_); cb.faces.new(c_)
+            elif random.random() < .86:
+                lv = f + (y0 - f) * random.uniform(.05, .30)
+                back, front = ring(hb, x, z, s * .87, y0 - .07), ring(hb, x, z, s * .87, lv)
+                skin(hb, back, front); m_ = hb.verts.new((x, lv - .012, z)); hb.faces.new(back)
+                for i in range(6): hb.faces.new((front[i], front[(i + 1) % 6], m_))
+    for b in (wb, hb, cb):
+        for v in b.verts:
+            p = Vector((v.co.x * 1.7, 4, v.co.z * 1.7)); n1 = noise.noise_vector(p); n2 = noise.noise_vector(p * 4.1)
+            v.co += Vector((n1.x * .035 + n2.x * .008, n1.y * .05, n1.z * .035 + n2.z * .008)) * min(1, (z_bar + .1 - v.co.z) * 3)
+    for b, m, nm in ((wb, wax, 'wax'), (hb, HONEY_THIN, 'cells'), (cb, cap, 'caps')):
+        bmesh.ops.recalc_face_normals(b, faces=b.faces)
+        me = bpy.data.meshes.new(nm); b.to_mesh(me); b.free(); me.materials.append(m)
+        o = bpy.data.objects.new(nm, me); col.objects.link(o)
+        bv = o.modifiers.new('b', 'BEVEL'); bv.width = .008; bv.segments = 2
+        for p in me.polygons: p.use_smooth = nm != 'wax'
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, .02, z_bar + .085)); bar = bpy.context.object
+    bar.rotation_euler = (0, R(90), 0); bar.scale = (.19, .40, 3.30); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    bv = bar.modifiers.new('b', 'BEVEL'); bv.width = .028; bv.segments = 4; bar.data.materials.append(WOOD)
+    # honey: threads down the face that meet in one heavy drop at the tip
+    mb = bpy.data.metaballs.new('run'); mb.resolution = .02; mb.render_resolution = .014; mb.threshold = .35
+    mo = bpy.data.objects.new('run', mb); col.objects.link(mo); mb.materials.append(syrup)
+    def ball(x, y, z, r): e = mb.elements.new(); e.co = (x, y, z); e.radius = r
+    tip = edge(0)
+    # short runs hang from single cells; the middle one feeds the drop
+    for x0, z0, z1, r in ((-.62, z_bar - .50, z_bar - .74, .026), (-.27, z_bar - .47, z_bar - .92, .030), (.33, z_bar - .60, z_bar - .90, .028), (.74, z_bar - .44, z_bar - .60, .024), (.03, z_bar - .52, tip - .02, .036)):
+        n_ = max(8, int((z0 - z1) / .018))
+        for k in range(n_):
+            t = k / (n_ - 1); x = x0 * (1 - t if z1 == tip - .02 else 1) + .012 * math.sin(t * 5 + x0 * 9)
+            ball(x, -y0 - .012 + (.10 * t ** 3 if z1 == tip - .02 else 0), z0 + (z1 - z0) * t, r * (1 + .9 * t ** 4 + .10 * math.sin(t * 11 + x0 * 5)) * (1 + 1.1 * max(0, 1 - t * 5)))
+    for k in range(12):
+        t = k / 11; ball(0, -y0 + .08 + .05 * t, tip + .07 - .22 * t, .10 * (1 - t) ** .7 + .034)
+    print('TIP', tip)
+
+
 # ---- studio ---------------------------------------------------------------
 world = bpy.data.worlds.new('w'); scene.world = world; world.use_nodes = True
 bg = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
@@ -271,7 +330,8 @@ scene.view_settings.view_transform = 'Standard'
 scene.view_settings.exposure = -.05
 scene.render.threads_mode = 'FIXED'; scene.render.threads = 8
 
-if JOB not in ('hero', 'comb'):
+HERO = ('hero', 'jar_empty', 'jar_full', 'frame_comb')
+if JOB not in (*HERO, 'comb'):
     SIZE = max(SIZE, 680)
     cam_d.lens = 115 if 'oil' in JOB else 118
 L_ = lambda n: os.path.join(LABELS, n + '.png')
@@ -281,6 +341,14 @@ if JOB == 'hero':
     dipper((.10, .02, 2.86), (R(8), R(38), 0))
     stream((-.13, .02, 2.60), h * .93)
     look((0, -11.2, 2.75), (.12, 0, 1.78), int(SIZE * .80), SIZE)
+    cam_d.lens = 84
+elif JOB in HERO:
+    if JOB == 'frame_comb':
+        floor.hide_render = True; b_.hide_render = True
+        area((-2.2, -5, 6.2), 1.4, 1.4, 330, (1, .95, .85), (0, 0, 3.3)); frame_comb()
+    else:  # a narrow label leaves glass on both sides, so the honey is seen rising
+        jar(label_png=L_('honey500'), open_top=True, content=HONEY if JOB == 'jar_full' else None, lab=(.42, 1.085), arc=112)
+    look((0, -11.2, 2.75), (0, 0, 1.78), int(SIZE * .80), SIZE)
     cam_d.lens = 84
 elif JOB == 'comb':
     floor.hide_render = True; b_.hide_render = True

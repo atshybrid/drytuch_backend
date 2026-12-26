@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { storeApi } from '@/lib/api/store';
 import { formatInr } from '@/lib/utils';
 import { BeeJourney, BeeStop } from './bee/bee-journey';
+import { HeroPour } from './hero-pour';
 import { HexBeeAppLayout, useHexBeeShop } from './HexBeeAppLayout';
 import { HexBeeProductGrid, type HexBeeFilter } from './HexBeeProductGrid';
 import { Price } from './Price';
@@ -57,9 +58,7 @@ function HomeBody() {
               <HeroBuy product={hero} />
             </div>
             <div className="hb-hero-art">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/hexbee/hero-jar.webp" alt="Jar of HexBee Wild Forest Honey with a honey dipper" width={800} height={1000} fetchPriority="high" className="hb-hero-jar" />
-              <BeeStop mode="hover" face="left" still="always" />
+              <HeroPour />
             </div>
           </div>
         </section>

@@ -8,7 +8,7 @@ const root = path.resolve(import.meta.dirname, '../../..');
 const sharp = createRequire(path.join(root, 'node_modules/.pnpm/node_modules/x.js'))('sharp');
 const [, , src, only = ''] = process.argv;
 const out = path.join(root, 'apps/web/public/hexbee');
-for (const d of ['bee', 'packs']) mkdirSync(path.join(out, d), { recursive: true });
+for (const d of ['bee', 'packs', 'hero']) mkdirSync(path.join(out, d), { recursive: true });
 
 const smooth = (a, b, v) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -84,39 +84,51 @@ for (const yaw of [38, 66, 90]) {
 const land = path.join(src, 'fly', 'land_0.png');
 if (existsSync(land)) await save(sharp(land).resize(540, 540), 'bee/land.webp', 80);
 
-const hero = path.join(src, 'packs', 'hero.png');
-if (existsSync(hero)) {
-  const { data, info } = await sharp(hero).resize(800, 1000).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  golden(data, 0.8, 430 * info.width * 4); // the dipper above already looks right
-  contactShadow(data, info);
-  // Round off the dipper handle where the picture cuts it.
-  const middle = (y) => {
-    let lo = info.width;
-    let hi = 0;
-    for (let x = 0; x < info.width; x++) {
-      if (data[(y * info.width + x) * 4 + 3] > 120) {
-        lo = Math.min(lo, x);
-        hi = Math.max(hi, x);
+// The hero: an empty jar, the same jar full (only the part that is drawn over it), and the comb above.
+const HERO = { left: 230, top: 380, width: 340, height: 520 };
+for (const k of ['jar_empty', 'jar_full']) {
+  const f = path.join(src, 'packs', `${k}.png`);
+  if (!existsSync(f)) continue;
+  const { data, info } = await sharp(f).resize(800, 1000).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  if (k === 'jar_full') {
+    // The honey bends the view down to the floor, which is see-through in the render: put honey there.
+    for (let y = 575; y < 885; y++) {
+      for (let x = 238; x < 562; x++) {
+        const i = (y * info.width + x) * 4;
+        if (data[i + 3] > 252 || data[i] < 40) continue;
+        const side = smooth(50, 150, Math.abs(x - 400));
+        const mix = 0.85 * smooth(255, 215, data[i + 3]);
+        [240 - 74 * side, 136 - 38 * side, 54 - 6 * side].forEach((v, c) => (data[i + c] += (v - data[i + c]) * mix));
+        data[i + 3] = 255;
       }
     }
-    return [(lo + hi) / 2, hi - lo];
-  };
-  const [x1, wide] = middle(30);
-  const [x2] = middle(110);
-  const len = Math.hypot(x2 - x1, 80);
-  const ax = (x2 - x1) / len;
-  const ay = 80 / len;
-  const rad = (wide * ay) / 2;
-  const cy = 4 + rad * 1.6;
-  const cx = x1 + ((x2 - x1) / 80) * (cy - 30);
-  for (let y = 0; y < 90; y++) {
-    for (let x = 0; x < info.width; x++) {
-      if ((x - cx) * ax + (y - cy) * ay >= 0) continue;
-      const i = (y * info.width + x) * 4 + 3;
-      data[i] = Math.round(data[i] * smooth(rad + 0.7, rad - 0.7, Math.hypot(x - cx, y - cy)));
-    }
   }
-  await save(sharp(data, { raw: info }), 'hero-jar.webp', 84);
+  if (k === 'jar_full') golden(data, 0.8, 530 * info.width * 4);
+  contactShadow(data, info);
+  const img = sharp(data, { raw: info });
+  if (k === 'jar_full') await save(img.clone(), 'hero/jar-still.webp', 80); // for reduced motion
+  await save(k === 'jar_full' ? img.extract(HERO) : img, `hero/${k.replace('_', '-')}.webp`, 84);
+}
+const comb = path.join(src, 'packs', 'frame_comb.png');
+if (existsSync(comb)) {
+  const { data, info } = await sharp(comb).resize(800, 1000).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  golden(data, 0.7, 90 * info.width * 4);
+  await save(sharp(data, { raw: info }).extract({ left: 0, top: 0, width: 800, height: 350 }), 'hero/comb.webp', 84);
+}
+const steps = [0, 1, 2, 3].map((i) => path.join(src, 'fly', `walk_${i}.png`));
+if (steps.every((f) => existsSync(f) && statSync(f).size > 0)) {
+  const C = 220;
+  const cells = [];
+  for (const f of steps) {
+    const bee = await sharp(f).resize(C, C).png().toBuffer();
+    const alpha = await sharp(bee).extractChannel(3).blur(5).linear(0.5, 0).toBuffer();
+    const shade = await sharp({ create: { width: C, height: C, channels: 3, background: { r: 60, g: 22, b: 0 } } }).joinChannel(alpha).png().toBuffer();
+    cells.push(await sharp(shade).composite([{ input: bee }]).png().toBuffer());
+  }
+  const strip = sharp({ create: { width: C * 4, height: C, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite(
+    cells.map((input, i) => ({ input, left: i * C, top: 0 })),
+  );
+  await save(strip, 'bee/walk.webp', 78);
 }
 const packs = ['honey500', 'honey250', 'ghee500', 'ghee1000', 'oil_groundnut', 'oil_sesame', 'oil_coconut', 'plain_honey', 'plain_ghee', 'plain_oil'];
 for (const p of packs) {

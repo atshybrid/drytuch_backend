@@ -3,12 +3,14 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * One bee for the whole page. It hovers in the hero, follows the scroll, and lands on every
- * `[data-bee-stop="land"]` marker inside its parent. The pictures are rendered in Blender
+ * One bee for the whole page. It sits on the honeycomb in the hero, takes a drop of honey, follows
+ * the scroll, and lands on every `[data-bee-stop="land"]` marker inside its parent. The pictures are rendered in Blender
  * (reference/hexbee-2026/render/bee.py). The canvas is small and only moves by transform.
  */
 
 const BASE = '/hexbee/bee';
+/** Width of a bee on the comb, as a share of the hero picture. */
+export const COMB_BEE = 0.19;
 /** Wing frames in every flying strip. */
 const PHASES = 6;
 /** Turning strips: side view, half turned, facing us. */
@@ -16,7 +18,12 @@ const VIEWS = ['fly_38', 'fly_66', 'fly_90'] as const;
 /** Where the feet are in the landing picture, as a share of the picture size. */
 const FEET = { x: 0.5, y: 0.735 };
 
-type Stop = { x: number; y: number; land: boolean; face: 1 | -1; from: number; to: number };
+/** The drop of honey it carries, held between the front legs in each view. */
+const DROP: Record<string, [number, number]> = { fly_38: [0.69, 0.7], fly_66: [0.6, 0.71], fly_90: [0.5, 0.7] };
+/** How it turns on the comb: head up, towards the cells. */
+const COMB_TILT = 34;
+
+type Stop = { x: number; y: number; land: boolean; comb: boolean; scale: number; face: 1 | -1; from: number; to: number };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -61,6 +68,9 @@ export function BeeJourney() {
     let wingClock = 0;
     let drawn = '';
     let live = false;
+    let seat: 'land' | 'walk' = 'walk'; // which sitting picture is in use
+    let grow = 1; // small on the comb, full size in the air
+    let honey = true; // picked up at the comb, left at the last stop
 
     const measure = () => {
       vw = document.documentElement.clientWidth;
@@ -79,7 +89,9 @@ export function BeeJourney() {
         return {
           x: r.left,
           y: sy,
-          land: el.dataset.beeStop === 'land',
+          land: el.dataset.beeStop !== 'hover',
+          comb: el.dataset.beeStop === 'comb',
+          scale: el.dataset.beeStop === 'comb' ? ((el.parentElement?.clientWidth ?? 0) * COMB_BEE) / size : 1,
           face: el.dataset.beeFace === 'left' ? -1 : 1,
           from: i === 0 ? -1e9 : sy - vh * 0.72,
           to: i === 0 ? Math.max(30, sy - vh * 0.42) : sy - vh * 0.3,
@@ -119,7 +131,7 @@ export function BeeJourney() {
     };
 
     const draw = (view: string, phase: number, sit: number) => {
-      const key = `${view}:${phase}:${sit.toFixed(2)}`;
+      const key = `${view}:${phase}:${sit.toFixed(2)}:${seat}:${honey}`;
       if (key === drawn) return;
       drawn = key;
       const n = canvas.width;
@@ -132,8 +144,31 @@ export function BeeJourney() {
         // a second wing position on top reads as the blur of a real wing beat
         ctx.globalAlpha = 0.45 * (1 - sit);
         ctx.drawImage(strip, ((phase + 3) % PHASES) * f, 0, f, f, 0, 0, n, n);
+        if (honey) {
+          const [hx, hy] = DROP[view] ?? DROP.fly_38!;
+          const rad = n * 0.05;
+          const g = ctx.createRadialGradient(n * hx - rad * 0.35, n * hy - rad * 0.4, 0, n * hx, n * hy, rad * 1.15);
+          g.addColorStop(0, '#fff3c4');
+          g.addColorStop(0.22, '#ffc53a');
+          g.addColorStop(0.7, '#e88705');
+          g.addColorStop(1, '#a34e00');
+          ctx.globalAlpha = 1 - sit;
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(n * hx, n * hy - rad * 1.45);
+          ctx.bezierCurveTo(n * hx + rad * 0.5, n * hy - rad * 0.7, n * hx + rad, n * hy - rad * 0.3, n * hx + rad, n * hy + rad * 0.15);
+          ctx.arc(n * hx, n * hy + rad * 0.15, rad, 0, Math.PI);
+          ctx.bezierCurveTo(n * hx - rad, n * hy - rad * 0.3, n * hx - rad * 0.5, n * hy - rad * 0.7, n * hx, n * hy - rad * 1.45);
+          ctx.fill();
+        }
       }
-      const rest = strips.land;
+      const walk = strips.walk;
+      if (seat === 'walk' && walk && sit > 0) {
+        const f = walk.naturalHeight;
+        ctx.globalAlpha = sit;
+        ctx.drawImage(walk, 0, 0, f, f, 0, 0, n, n);
+      }
+      const rest = seat === 'land' ? strips.land : undefined;
       if (rest && sit > 0) {
         ctx.globalAlpha = sit;
         // soft shadow where the feet touch
@@ -160,6 +195,8 @@ export function BeeJourney() {
       const stop = t.stop;
       const wantSit = stop.land && t.near === 1;
 
+      if (wantSit) seat = stop.comb ? 'walk' : 'land';
+
       // While flying the bee stays with the screen; once sitting it stays with the page.
       if (landed < 1) y += (s - lastScroll) * (wantSit ? 0 : 1);
       lastScroll = s;
@@ -175,13 +212,16 @@ export function BeeJourney() {
       y += vy * dt;
 
       const dist = Math.hypot(tx - x, ty - y);
-      const sitNow = wantSit && dist < 7 && Boolean(strips.land);
+      const sitNow = wantSit && dist < 7 && Boolean(strips[seat]);
       landed = clamp(landed + (sitNow || (landed > 0 && wantSit && dist < 30) ? dt : -dt) * 6, 0, 1);
+      if (landed === 1) honey = stop.comb || (honey && stop !== stops[stops.length - 1]);
+      grow += ((wantSit ? stop.scale : 1) - grow) * Math.min(1, dt * 4);
 
       const face = Math.abs(vx) > 46 ? Math.sign(vx) : dist < 130 ? stop.face : Math.sign(heading) || 1;
       heading = clamp(heading + Math.sign(face - heading) * Math.min(Math.abs(face - heading), dt * 5.5), -1, 1);
       const lean = clamp(vy / 60, -9, 9) * Math.sign(heading) + clamp(vx / 45, -10, 10);
-      tilt += (lean * hover - tilt) * Math.min(1, dt * 7);
+      const rest = seat === 'walk' ? (COMB_TILT + Math.sin(now / 700) * 4 + Math.sin(now / 170) * 1.2) * landed : 0;
+      tilt += (lean * hover + rest - tilt) * Math.min(1, dt * 7);
 
       const onScreen = y - s > -size && y - s < vh + size;
       canvas.style.visibility = onScreen ? 'visible' : 'hidden';
@@ -197,10 +237,11 @@ export function BeeJourney() {
       draw(view, landed === 1 ? 0 : frame, ease(landed));
 
       // the anchor is the body centre in flight and the feet when sitting
-      const fx = 0.5 * (1 - landed) + FEET.x * landed;
-      const fy = 0.5 + (FEET.y - 0.5) * landed;
+      const feet = seat === 'land' ? landed : 0;
+      const fx = 0.5 * (1 - feet) + FEET.x * feet;
+      const fy = 0.5 + (FEET.y - 0.5) * feet;
       const breathe = landed === 1 ? Math.sin(now / 420) * 0.7 : 0;
-      canvas.style.transform = `translate3d(${(x - size * fx).toFixed(2)}px,${(y - size * fy).toFixed(2)}px,0) rotate(${(tilt + breathe).toFixed(2)}deg) scaleX(${heading < 0 ? -1 : 1})`;
+      canvas.style.transform = `translate3d(${(x - size * fx).toFixed(2)}px,${(y - size * fy).toFixed(2)}px,0) rotate(${(tilt + breathe).toFixed(2)}deg) scale(${(heading < 0 ? -grow : grow).toFixed(3)},${grow.toFixed(3)})`;
       // swap out the still bee only once this one is on the page
       if (!live) {
         live = true;
@@ -234,6 +275,14 @@ export function BeeJourney() {
         x = t.x;
         y = t.y;
         heading = t.stop.face;
+        const first = await load('walk').catch(() => null);
+        if (!alive) return;
+        if (first) strips.walk = first;
+        if (first && t.near === 1 && t.stop.comb) {
+          landed = 1;
+          grow = t.stop.scale;
+          tilt = COMB_TILT;
+        }
         io.observe(root);
         ro.observe(root);
         document.addEventListener('visibilitychange', onVisible);
@@ -262,10 +311,11 @@ export function BeeJourney() {
 }
 
 /** Marks a stop, and shows a still bee there until (or instead of) the moving one. */
-export function BeeStop({ mode, face, still }: { mode: 'hover' | 'land'; face: 'left' | 'right'; still?: 'always' | 'reduced' }) {
+export function BeeStop({ mode, face, still }: { mode: 'hover' | 'land' | 'comb'; face: 'left' | 'right'; still?: 'always' | 'reduced' }) {
   return (
     <span className="hb-stop" data-bee-stop={mode} data-bee-face={face} aria-hidden>
-      {still ? (
+      {mode === 'comb' ? <i className="hb-walker is-main" /> : null}
+      {still && mode !== 'comb' ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={`${BASE}/${mode === 'land' ? 'land' : 'still'}.webp`}
