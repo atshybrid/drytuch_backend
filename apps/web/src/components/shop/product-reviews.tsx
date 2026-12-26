@@ -30,9 +30,12 @@ const FALLBACK_REVIEWS = [
 export function ProductReviews({
   productSlug,
   className,
+  realOnly = false,
 }: {
   productSlug: string;
   className?: string;
+  /** Show only reviews customers really left; with none, show nothing at all. */
+  realOnly?: boolean;
 }) {
   const { data, isLoading } = useQuery({
     queryKey: ['product-reviews', productSlug],
@@ -42,6 +45,7 @@ export function ProductReviews({
 
   const reviews =
     data?.reviews?.length ? data.reviews : FALLBACK_REVIEWS;
+  if (realOnly && !data?.reviews?.length) return null;
   const soldCount = data?.summary?.happyCustomers ?? 500;
   const avg =
     data?.summary?.averageRating ??
@@ -75,9 +79,11 @@ export function ProductReviews({
             </span>
           </div>
         </div>
-        <p className="rounded-full bg-meadow px-3 py-1.5 text-[12px] font-semibold text-forest">
-          {soldCount.toLocaleString('en-IN')}+ happy customers
-        </p>
+        {realOnly ? null : (
+          <p className="rounded-full bg-meadow px-3 py-1.5 text-[12px] font-semibold text-forest">
+            {soldCount.toLocaleString('en-IN')}+ happy customers
+          </p>
+        )}
       </div>
 
       {isLoading ? (

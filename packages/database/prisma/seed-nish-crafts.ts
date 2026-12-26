@@ -422,65 +422,6 @@ async function main() {
     });
   }
 
-  const reviewSeeds = [
-    {
-      slug: 'handwoven-wall-macramé',
-      customerName: 'Priya S.',
-      rating: 5,
-      title: 'Beautiful craftsmanship',
-      body: 'The macramé looks even better in person. Packaging was neat and delivery was on time.',
-      location: 'Hyderabad',
-      sortOrder: 0,
-    },
-    {
-      slug: 'brass-sun-mirror',
-      customerName: 'Ananya R.',
-      rating: 5,
-      title: 'Perfect for gifting',
-      body: 'Ordered for a housewarming gift — everyone loved it. Quality feels premium.',
-      location: 'Bengaluru',
-      sortOrder: 0,
-    },
-    {
-      slug: 'ceramic-table-lamp',
-      customerName: 'Meera K.',
-      rating: 4,
-      title: 'Happy repeat customer',
-      body: 'Second order from Nish Crafts. Consistent quality and easy returns if needed.',
-      location: 'Pune',
-      sortOrder: 0,
-    },
-  ];
-
-  for (const r of reviewSeeds) {
-    const product = await prisma.storeProduct.findFirst({
-      where: { tenantId: tenant.id, slug: r.slug },
-      select: { id: true },
-    });
-    if (!product) continue;
-    const exists = await prisma.storeProductReview.findFirst({
-      where: {
-        tenantId: tenant.id,
-        productId: product.id,
-        customerName: r.customerName,
-      },
-    });
-    if (exists) continue;
-    await prisma.storeProductReview.create({
-      data: {
-        tenantId: tenant.id,
-        productId: product.id,
-        customerName: r.customerName,
-        rating: r.rating,
-        title: r.title,
-        body: r.body,
-        location: r.location,
-        sortOrder: r.sortOrder,
-        published: true,
-      },
-    });
-  }
-
   const heroImage = 'https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?w=1400';
   const existingHero = await prisma.storeBanner.findFirst({
     where: { tenantId: tenant.id, placement: 'HOME_HERO' },

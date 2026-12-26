@@ -406,25 +406,6 @@ docker compose -f docker-compose.prod.yml exec -T gumasta-db \
   'UPDATE ecommerce.store_settings SET shipping_tiers = '"'"'[{"min":0,"max":999.99,"type":"FULL"},{"min":1000,"max":null,"type":"FREE"}]'"'"'::jsonb WHERE store_slug='"'"'nishcrafts'"'"';' \
   || true
 
-docker compose -f docker-compose.prod.yml exec -T gumasta-db \
-  psql -U postgres -d gumasta -c \
-  "INSERT INTO ecommerce.store_product_reviews (tenant_id, product_id, customer_name, rating, title, body, location, sort_order, published)
-   SELECT s.tenant_id, p.id, 'Priya S.', 5, 'Beautiful craftsmanship', 'The piece looks even better in person. Packaging was neat and delivery was on time.', 'Hyderabad', 0, true
-   FROM ecommerce.store_settings s JOIN ecommerce.store_products p ON p.tenant_id = s.tenant_id AND p.slug = 'handwoven-wall-macramé'
-   WHERE s.store_slug = 'nishcrafts'
-   AND NOT EXISTS (SELECT 1 FROM ecommerce.store_product_reviews r WHERE r.product_id = p.id AND r.customer_name = 'Priya S.');
-   INSERT INTO ecommerce.store_product_reviews (tenant_id, product_id, customer_name, rating, title, body, location, sort_order, published)
-   SELECT s.tenant_id, p.id, 'Ananya R.', 5, 'Perfect for gifting', 'Ordered for a housewarming gift — everyone loved it. Quality feels premium.', 'Bengaluru', 0, true
-   FROM ecommerce.store_settings s JOIN ecommerce.store_products p ON p.tenant_id = s.tenant_id AND p.slug = 'brass-sun-mirror'
-   WHERE s.store_slug = 'nishcrafts'
-   AND NOT EXISTS (SELECT 1 FROM ecommerce.store_product_reviews r WHERE r.product_id = p.id AND r.customer_name = 'Ananya R.');
-   INSERT INTO ecommerce.store_product_reviews (tenant_id, product_id, customer_name, rating, title, body, location, sort_order, published)
-   SELECT s.tenant_id, p.id, 'Meera K.', 4, 'Happy repeat customer', 'Second order from Nish Crafts. Consistent quality and easy returns if needed.', 'Pune', 0, true
-   FROM ecommerce.store_settings s JOIN ecommerce.store_products p ON p.tenant_id = s.tenant_id AND p.slug = 'ceramic-table-lamp'
-   WHERE s.store_slug = 'nishcrafts'
-   AND NOT EXISTS (SELECT 1 FROM ecommerce.store_product_reviews r WHERE r.product_id = p.id AND r.customer_name = 'Meera K.');" \
-  || true
-
 echo "→ Cafe staff face enrollment approval columns (additive)..."
 docker compose -f docker-compose.prod.yml exec -T gumasta-db \
   psql -U postgres -d gumasta -c \

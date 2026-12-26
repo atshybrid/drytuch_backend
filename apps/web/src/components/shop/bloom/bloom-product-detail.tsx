@@ -426,7 +426,7 @@ export function BloomProductDetail({ product: p, related }: { product: StoreProd
               </p>
             </section>
 
-            <ProductReviews productSlug={p.slug} className="mt-6" />
+            <ProductReviews productSlug={p.slug} className="mt-6" realOnly />
           </div>
         </div>
 
