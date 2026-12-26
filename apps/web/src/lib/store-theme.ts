@@ -134,6 +134,11 @@ export function themeSkinForStore(store?: ThemedStore): StoreSkinId {
   return legacyThemeIdForStore(store);
 }
 
+/** Bouquet studio: on for the flower skin; a store can turn it off with themeConfig.studio = false. */
+export function studioEnabled(store?: (ThemedStore & { themeConfig?: Record<string, unknown> | null }) | null): boolean {
+  return themeSkinForStore(store) === 'bloom-craft' && store?.themeConfig?.studio !== false;
+}
+
 /** Layout family for inner pages (bloom-craft → home-decor). */
 export function themeIdForStore(store?: ThemedStore): StoreThemeId {
   return SKIN_FAMILY[themeSkinForStore(store)];

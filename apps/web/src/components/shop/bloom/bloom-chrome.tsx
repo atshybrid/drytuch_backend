@@ -9,22 +9,18 @@ import { useCart, useCartCount } from '@/store/cart';
 import { cn } from '@/lib/utils';
 import { SafeImage } from '@/components/ui/safe-image';
 import { ChenilleFlower } from '@/components/shop/bloom/chenille-stem';
-import {
-  bookingEnabled,
-  useBloomBooking,
-  whatsappNumber,
-} from '@/components/shop/bloom/bloom-booking';
+import { studioEnabled } from '@/lib/store-theme';
+import { whatsappNumber } from '@/components/shop/bloom/bloom-booking';
 
 /** Fixed app bar, 4.25rem tall (same as the craft nav, so inner pages keep their top padding). */
 export function BloomAppBar() {
   const { data: store } = useQuery({ queryKey: ['store-config'], queryFn: storeApi.config });
-  const openBooking = useBloomBooking((s) => s.openBooking);
   const setCartOpen = useCart((s) => s.setOpen);
   const cartCount = useCartCount();
   const pathname = usePathname();
   const brand = store?.brandName || store?.name || 'Shop';
   const wa = whatsappNumber(store);
-  const canBook = bookingEnabled(store);
+  const studio = studioEnabled(store);
 
   return (
     <header className="bloom-skin bloom-appbar fixed inset-x-0 top-0 z-50 pt-safe">
@@ -78,14 +74,10 @@ export function BloomAppBar() {
               <span className="bloom-badge">{cartCount > 99 ? '99+' : cartCount}</span>
             ) : null}
           </button>
-          {canBook ? (
-            <button
-              type="button"
-              onClick={() => openBooking()}
-              className="bloom-btn hidden !h-10 !px-4 text-sm md:inline-flex"
-            >
-              Book a bouquet
-            </button>
+          {studio ? (
+            <Link href="/bouquet" className="bloom-btn hidden !h-10 !px-4 text-sm md:inline-flex">
+              Make a bouquet
+            </Link>
           ) : (
             <Link href="/products" className="bloom-btn hidden !h-10 !px-4 text-sm md:inline-flex">
               Shop now
@@ -125,17 +117,16 @@ function TopLink({
 export function BloomTabBar() {
   const pathname = usePathname();
   const { data: store } = useQuery({ queryKey: ['store-config'], queryFn: storeApi.config });
-  const openBooking = useBloomBooking((s) => s.openBooking);
   const setCartOpen = useCart((s) => s.setOpen);
   const cartCount = useCartCount();
-  const canBook = bookingEnabled(store);
+  const studio = studioEnabled(store);
 
   return (
     <nav
       className="bloom-skin bloom-tabbar fixed inset-x-0 bottom-0 z-40 md:hidden"
       aria-label="Primary"
     >
-      <ul className={cn('grid h-16 items-stretch', canBook ? 'grid-cols-5' : 'grid-cols-4')}>
+      <ul className={cn('grid h-16 items-stretch', studio ? 'grid-cols-5' : 'grid-cols-4')}>
         <Tab href="/" label="Home" active={pathname === '/'} icon={<Home size={21} />} />
         <Tab
           href="/products"
@@ -143,16 +134,11 @@ export function BloomTabBar() {
           active={pathname.startsWith('/products')}
           icon={<LayoutGrid size={21} />}
         />
-        {canBook ? (
+        {studio ? (
           <li className="flex items-start justify-center">
-            <button
-              type="button"
-              onClick={() => openBooking()}
-              className="bloom-fab"
-              aria-label="Book a custom bouquet"
-            >
+            <Link href="/bouquet" className="bloom-fab" aria-label="Make your own bouquet">
               <ChenilleFlower className="h-8 w-8" color="#fff" center="var(--bloom-butter)" />
-            </button>
+            </Link>
           </li>
         ) : null}
         <li className="flex">

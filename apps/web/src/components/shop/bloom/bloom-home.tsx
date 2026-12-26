@@ -9,22 +9,21 @@ import { parseCustomOrderConfig } from '@/lib/custom-order-config';
 import { customOrderEnabledForProduct } from '@/lib/custom-order';
 import { SafeImage } from '@/components/ui/safe-image';
 import { BloomProductCard } from '@/components/shop/bloom/bloom-product-card';
-import { ChenilleFlower, ChenilleStem } from '@/components/shop/bloom/chenille-stem';
+import { ChenilleFlower } from '@/components/shop/bloom/chenille-stem';
 import {
   bookingEnabled,
-  flowersFor,
   occasionsFor,
   themeConfigOf,
   useBloomBooking,
 } from '@/components/shop/bloom/bloom-booking';
-import { formatInr } from '@/lib/utils';
 import { storeFacts, storeFaq } from '@/lib/store-facts';
 import { StoreFaqList } from '@/components/shop/store-faq-list';
 import { BloomDeliveryRibbon, BloomDeliveryWays } from '@/components/shop/bloom/bloom-delivery';
 import { BloomVsFresh } from '@/components/shop/bloom/bloom-vs-fresh';
+import { studioEnabled } from '@/lib/store-theme';
+import { BouquetHero } from '@/components/shop/bloom/studio/bouquet-hero';
+import { BloomStudio } from '@/components/shop/bloom/studio/bloom-studio';
 import { BloomOccasionBanner } from '@/components/shop/bloom/bloom-occasion-banner';
-
-const HERO_STEM = 'M10 300 C 40 220, 130 250, 120 170 S 40 80, 150 40';
 
 function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v.trim() : null;
@@ -49,8 +48,8 @@ export function BloomHome() {
   const cfg = themeConfigOf(store);
   const customCfg = parseCustomOrderConfig(store?.customOrderConfig);
   const occasions = occasionsFor(store);
-  const flowers = flowersFor(store);
   const canBook = bookingEnabled(store);
+  const studio = studioEnabled(store);
   const brand = store?.brandName || store?.name || 'our studio';
   const facts = storeFacts(store);
   const faq = storeFaq(facts);
@@ -84,10 +83,6 @@ export function BloomHome() {
 
   const customisable = (p: StoreProduct) =>
     Boolean(customCfg && customOrderEnabledForProduct(customCfg, p));
-  const cheapestFlower = flowers.reduce<number | null>(
-    (min, f) => (f.extraPrice && (min === null || f.extraPrice < min) ? f.extraPrice : min),
-    null,
-  );
 
   return (
     <div className="bloom-skin bloom-page">
@@ -95,31 +90,25 @@ export function BloomHome() {
         <BloomDeliveryRibbon facts={facts} />
       </div>
       {/* Hero */}
-      <section className="mx-auto grid max-w-6xl gap-6 px-4 pt-6 md:grid-cols-[1.05fr_1fr] md:items-center md:gap-12 md:px-8 md:pt-14">
-        <div className="relative z-10 md:order-1">
+      <BouquetHero live={studio} photo={heroImage} photoAlt={`Handmade bouquet by ${brand}`}>
           <h1 className="bloom-display bloom-hero-title">
             {str(cfg.heroTitle) ?? 'Flowers that never wilt.'}
           </h1>
           <p className="bloom-lead mt-4 max-w-[34ch]">
             {str(cfg.heroSubtitle) ??
-              (canBook
-                ? `Pipe-cleaner bouquets bent by hand at ${brand}. Pick a ready one, or tell us the colours and we make yours.`
+              (studio
+                ? 'Soft wire, bent by hand into a bouquet. Choose a ready one, or pick every flower yourself and see it before we make it.'
                 : `Pipe-cleaner bouquets bent by hand at ${brand}. Pick one you love and we ship it to your door.`)}
           </p>
           <div className="mt-6 flex flex-wrap gap-2.5">
-            {canBook ? (
-              <button type="button" onClick={() => openBooking()} className="bloom-btn">
-                Book a custom bouquet
-              </button>
+            {studio ? (
+              <Link href="#make" className="bloom-btn">
+                Make your own bouquet
+              </Link>
             ) : null}
-            <Link href="#ready" className={canBook ? 'bloom-btn is-ghost' : 'bloom-btn'}>
+            <Link href="#ready" className={studio ? 'bloom-btn is-ghost' : 'bloom-btn'}>
               Shop ready bouquets
             </Link>
-            {canBook ? null : (
-              <Link href="/products" className="bloom-btn is-ghost">
-                See all items
-              </Link>
-            )}
           </div>
           <ul className="bloom-hero-facts mt-6">
             {facts.sameDay ? (
@@ -134,27 +123,7 @@ export function BloomHome() {
               <strong>Years</strong> of colour, no water
             </li>
           </ul>
-        </div>
-
-        <div className="relative mx-auto w-full max-w-[22rem] md:order-2 md:max-w-[26rem]">
-          <ChenilleStem
-            d={HERO_STEM}
-            viewBox="0 0 170 310"
-            width={8}
-            className="pointer-events-none absolute -bottom-8 -left-6 z-0 w-[42%] md:-left-12"
-          />
-          <ChenilleFlower className="bloom-pop pointer-events-none absolute -right-3 -top-4 z-10 h-16 w-16 md:h-20 md:w-20" />
-          <div className="bloom-arch relative z-[1] aspect-[4/5] w-full overflow-hidden">
-            {heroImage ? (
-              <SafeImage src={heroImage} alt={`Handmade bouquet by ${brand}`} fill priority />
-            ) : (
-              <div className="flex h-full items-center justify-center">
-                <ChenilleFlower className="h-24 w-24" />
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
+      </BouquetHero>
 
       {/* Occasions (open the custom booking sheet) */}
       {canBook ? (
@@ -210,6 +179,19 @@ export function BloomHome() {
         </div>
       </section>
 
+      {/* Make your own */}
+      {studio ? (
+        <section id="make" className="mx-auto mt-14 max-w-6xl scroll-mt-20 px-4 md:mt-20 md:px-8" aria-labelledby="bloom-make">
+          <h2 id="bloom-make" className="bloom-display text-[1.7rem] leading-tight md:text-[2.4rem]">
+            Make your own bouquet
+          </h2>
+          <p className="bloom-lead mb-4 mt-1.5 max-w-[52ch]">
+            Pick the flowers, colours and wrap, and watch it come together. We then make it by hand to match.
+          </p>
+          <BloomStudio />
+        </section>
+      ) : null}
+
       <BloomVsFresh
         brand={brand}
         image={bouquets.find((p) => p.image)?.image ?? heroImage}
@@ -217,50 +199,16 @@ export function BloomHome() {
 
       <BloomDeliveryWays facts={facts} />
 
-      {canBook ? (
-        <>
-          {/* Build your own */}
-          <section className="mx-4 mt-12 md:mx-auto md:max-w-6xl md:px-8">
-            <div className="bloom-build">
-              <div className="max-w-md">
-                <h2 className="bloom-display text-[1.7rem] leading-tight">Make it yours</h2>
-                <p className="mt-2 text-[0.95rem] opacity-85">
-                  Choose the flowers, the colours and the date. We confirm the price with you on
-                  WhatsApp.
-                </p>
-              </div>
-              <div className="bloom-rail -mx-5 mt-4 px-5" aria-label="Flowers you can pick">
-                {flowers.slice(0, 12).map((f) => (
-                  <span key={f.id} className="bloom-flower-chip">
-                    <span aria-hidden>{f.emoji ?? '🌸'}</span>
-                    {f.label}
-                  </span>
-                ))}
-              </div>
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <button type="button" onClick={() => openBooking()} className="bloom-btn is-light">
-                  Start booking
-                </button>
-                {cheapestFlower ? (
-                  <span className="text-sm opacity-85">Stems from {formatInr(cheapestFlower)}</span>
-                ) : null}
-              </div>
-            </div>
-          </section>
-
-          {/* How booking works — a real sequence */}
-          <section className="mx-auto mt-12 max-w-6xl px-4 md:px-8" aria-labelledby="bloom-how">
+      {studio ? (
+          <section className="mx-auto mt-14 max-w-6xl px-4 md:mt-20 md:px-8" aria-labelledby="bloom-how">
             <h2 id="bloom-how" className="bloom-display text-[1.5rem]">
-              How booking works
+              How a custom bouquet works
             </h2>
             <ol className="mt-4 grid gap-3 md:grid-cols-3">
               {[
-                [
-                  'Pick flowers and colours',
-                  'Use the flower button below. It takes about a minute.',
-                ],
-                ['Confirm on WhatsApp', 'We reply with the final price and a delivery date.'],
-                ['We bend, wrap and ship', 'Your bouquet is made by hand and packed for delivery.'],
+                ['Make it here', 'Pick the flowers, colours, paper and ribbon. Your bouquet changes as you tap.'],
+                ['Confirm on WhatsApp', 'Your design reaches us as it is. We reply with the final price and a delivery date.'],
+                ['We bend, wrap and send', 'Your bouquet is made by hand and packed for delivery.'],
               ].map(([t, d], i) => (
                 <li key={t} className="bloom-step">
                   <span className="bloom-step-num" aria-hidden>
@@ -274,7 +222,6 @@ export function BloomHome() {
               ))}
             </ol>
           </section>
-        </>
       ) : null}
 
       {/* Categories */}

@@ -2808,6 +2808,77 @@ html[data-store-skin='bloom-craft'] .shop-product-bg {
   background: var(--bloom-petal);
 }
 
+/* Bouquet studio */
+.bloom-canvas { display: block; cursor: grab; touch-action: pan-y; border-radius: inherit; -webkit-user-select: none; user-select: none; }
+.bloom-canvas:active { cursor: grabbing; }
+.bloom-hero { position: relative; isolation: isolate; overflow: hidden; min-height: 40rem; }
+.bloom-hero-room { position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity 1100ms ease; }
+.bloom-hero-room.is-on { opacity: 1; }
+.bloom-hero-room.is-wine { background: radial-gradient(90% 90% at 70% 40%, #8a2444 0, #57122b 45%, #330a1a 100%); }
+.bloom-hero-room.is-plum { background: radial-gradient(90% 90% at 70% 40%, #6d4a8f 0, #40285f 48%, #241539 100%); }
+.bloom-hero-room.is-leaf { background: radial-gradient(90% 90% at 70% 40%, #3f8a66 0, #1f5a40 48%, #113727 100%); }
+.bloom-hero canvas { position: absolute; inset: 0; height: 100%; width: 100%; }
+.bloom-hero.is-dark { color: #fff; }
+.bloom-hero.is-dark :is(.bloom-display, .bloom-lead) { color: inherit; }
+.bloom-hero.is-dark .bloom-btn:not(.is-ghost) { background: #fff; color: var(--bloom-ink); }
+.bloom-hero.is-dark .bloom-btn.is-ghost { color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55); }
+/* a shade between the flying flowers and the words, so the words always read */
+.bloom-hero.is-dark::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgba(24, 6, 18, 0) 50%, rgba(24, 6, 18, 0.62) 60%); }
+.bloom-hero-copy { z-index: 1; position: relative; pointer-events: none; display: flex; min-height: inherit; flex-direction: column; justify-content: flex-end; padding-top: min(98vw, 25rem); padding-bottom: 1.5rem; }
+.bloom-hero-copy :is(a, button) { pointer-events: auto; }
+.bloom-hero-scenes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem; margin-top: 1.1rem; font-size: 0.92rem; }
+.bloom-hero-scenes button { display: grid; height: 2.75rem; min-width: 2.75rem; place-items: center; }
+.bloom-hero-scenes i { display: block; height: 0.6rem; width: 0.6rem; border-radius: 999px; background: currentColor; opacity: 0.4; transition: width 300ms ease, opacity 300ms ease; }
+.bloom-hero-scenes [aria-current='true'] i { width: 1.7rem; opacity: 1; }
+.bloom-hero-scenes a { margin-left: 0.4rem; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+@media (min-width: 768px) {
+  .bloom-hero { min-height: min(46rem, calc(100svh - 6.6rem)); }
+  .bloom-hero.is-dark::after { background: linear-gradient(90deg, rgba(24, 6, 18, 0.62) 30%, rgba(24, 6, 18, 0) 54%); }
+  .bloom-hero-copy { justify-content: center; padding-top: 2rem; padding-bottom: 2rem; }
+}
+.bloom-studio { display: grid; gap: 1rem; }
+.bloom-stage { position: relative; height: 45svh; min-height: 21.5rem; padding-top: 3.4rem; border-radius: 24px; background: radial-gradient(circle at 50% 38%, #fff 0, var(--bloom-petal) 72%); }
+.bloom-stage-tools { position: absolute; left: 0.75rem; top: 0.75rem; display: flex; gap: 0.4rem; }
+.bloom-stage-tools button { display: inline-flex; align-items: center; gap: 0.35rem; height: 2.75rem; padding: 0 0.85rem; border-radius: 999px; background: #fff; font-size: 0.85rem; font-weight: 600; }
+.bloom-stage-tools button:disabled { color: var(--bloom-muted); opacity: 0.6; }
+.bloom-stage-empty { position: absolute; inset: 40% 0 auto; text-align: center; font-weight: 600; pointer-events: none; }
+.bloom-mark { position: absolute; transform: translateX(-50%); padding: 0.2rem 0.65rem; border-radius: 999px; background: var(--bloom-ink); color: #fff; font-size: 0.8rem; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.bloom-panel { min-width: 0; }
+.bloom-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.25rem; padding: 0.25rem; border-radius: 999px; background: var(--bloom-petal); }
+.bloom-tabs button { height: 2.75rem; border-radius: 999px; font-weight: 600; color: var(--bloom-muted); }
+.bloom-tabs button[aria-selected='true'] { background: #fff; color: var(--bloom-ink); }
+.bloom-h3 { margin: 1.1rem 0 0.4rem; font-weight: 600; }
+.bloom-edit { display: flex; min-height: 4.4rem; flex-direction: column; justify-content: center; padding: 0.6rem 0; }
+.bloom-swatches { display: flex; flex-wrap: wrap; gap: 0.1rem; margin-left: -0.35rem; }
+.bloom-swatches button { display: grid; height: 2.75rem; width: 2.75rem; place-items: center; }
+.bloom-swatches i { display: block; height: 2rem; width: 2rem; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(42, 22, 34, 0.16); }
+.bloom-swatches i.is-on { outline: 2.5px solid var(--bloom-ink); outline-offset: 2.5px; }
+.bloom-flowers { display: grid; grid-auto-flow: column; grid-auto-columns: 5.9rem; gap: 0.5rem; overflow-x: auto; margin-inline: -1rem; padding: 0 1rem 0.5rem; scrollbar-width: none; }
+.bloom-flowers::-webkit-scrollbar { display: none; }
+.bloom-flowers button { display: flex; flex-direction: column; align-items: center; padding: 0.4rem 0.25rem 0.6rem; border-radius: 18px; background: #fff; border: 1px solid var(--bloom-line); font-size: 0.82rem; font-weight: 600; line-height: 1.2; transition: transform 120ms ease, border-color 150ms ease; }
+.bloom-flowers button:hover { border-color: var(--bloom-rose); }
+.bloom-flowers button:active { transform: scale(0.95); }
+.bloom-flowers button:disabled { opacity: 0.45; }
+.bloom-flowers img { height: 4.1rem; width: 4.1rem; object-fit: contain; }
+.bloom-flowers small { font-weight: 500; color: var(--bloom-muted); }
+.bloom-check { display: flex; align-items: center; gap: 0.8rem; margin-top: 1rem; padding: 0.8rem 1rem; border-radius: 18px; background: #fff; border: 1px solid var(--bloom-line); cursor: pointer; }
+.bloom-check input { height: 1.35rem; width: 1.35rem; accent-color: var(--bloom-rose-deep); }
+.bloom-check small { display: block; color: var(--bloom-muted); }
+.bloom-order { display: flex; align-items: center; justify-content: space-between; gap: 0.9rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--bloom-line); }
+.bloom-order small { display: block; color: var(--bloom-muted); font-size: 0.82rem; line-height: 1.35; }
+.bloom-order .bloom-btn { flex-shrink: 0; }
+.bloom-starters { min-width: 0; }
+.bloom-starter { position: relative; height: 6.4rem; width: 6.4rem; flex-shrink: 0; overflow: hidden; border-radius: 18px; background: var(--bloom-petal); }
+.bloom-starter:hover { box-shadow: 0 0 0 2px var(--bloom-rose); }
+.bloom-starter.is-look { display: flex; flex-direction: column; justify-content: space-between; width: 8.2rem; padding: 0.8rem; text-align: left; font-size: 0.88rem; font-weight: 600; line-height: 1.25; }
+.bloom-starter i { height: 1.15rem; width: 1.15rem; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(42, 22, 34, 0.14); }
+@media (min-width: 900px) {
+  .bloom-studio { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 1.25rem 2.5rem; }
+  .bloom-stage { height: min(78vh, 42rem); }
+  .bloom-flowers { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; overflow: visible; }
+  .bloom-starters { grid-column: 1 / -1; }
+}
+
 .bloom-build {
   border-radius: 28px;
   padding: 1.4rem 1.25rem;
@@ -3006,6 +3077,7 @@ html[data-store-skin='bloom-craft'] .shop-product-bg {
 }
 .bloom-hero-facts li { display: inline-flex; gap: 0.3rem; align-items: baseline; }
 .bloom-hero-facts strong { color: var(--bloom-ink); }
+.bloom-hero.is-dark .bloom-hero-facts, .bloom-hero.is-dark .bloom-hero-facts :is(li, strong) { color: #fff; }
 
 /* Fresh vs pipe cleaner */
 .bloom-vs-card {

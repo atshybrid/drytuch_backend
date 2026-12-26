@@ -11,6 +11,7 @@ import {
   fetchStoreConfigForClient,
 } from '@/lib/api/server';
 import { OCCASIONS, storeHasOccasions } from '@/lib/occasions';
+import { studioEnabled } from '@/lib/store-theme';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (await isWorkspaceRentHost()) {
@@ -45,6 +46,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${siteUrl}/track`, changeFrequency: 'monthly', priority: 0.4 },
   ];
   const fullStore = await fetchStoreConfigForClient().catch(() => null);
+  if (studioEnabled(fullStore)) {
+    staticRoutes.push({ url: `${siteUrl}/bouquet`, changeFrequency: 'weekly', priority: 0.9 });
+  }
   if (storeHasOccasions(fullStore)) {
     for (const o of OCCASIONS) {
       staticRoutes.push({ url: `${siteUrl}/gifts/${o.slug}`, changeFrequency: 'weekly', priority: 0.8 });

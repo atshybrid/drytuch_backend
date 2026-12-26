@@ -18,6 +18,8 @@ import { cleanProductName } from '@/components/shop/nish-product-tile';
 import { embedUrlForVideo, shopMediaUrl } from '@/lib/video';
 import { trackMetaAddToCart, trackMetaViewContent } from '@/lib/meta-pixel-events';
 import { storeFacts } from '@/lib/store-facts';
+import { studioEnabled } from '@/lib/store-theme';
+import { designForProduct } from '@/components/shop/bloom/studio/design';
 import { cn, discountPercent, formatInr } from '@/lib/utils';
 
 const PIN_KEY = 'bloom_pin_v1';
@@ -330,6 +332,12 @@ export function BloomProductDetail({ product: p, related }: { product: StoreProd
                 disabled={out}
                 onConfirm={({ text, extraPrice }) => setCustom({ text, extra: extraPrice })}
               />
+            ) : null}
+
+            {studioEnabled(store) && designForProduct(p.slug) ? (
+              <Link href={`/bouquet?from=${encodeURIComponent(p.slug)}`} className="bloom-link mt-5 inline-flex min-h-11 items-center">
+                Change its flowers, colours or wrap
+              </Link>
             ) : null}
 
             {/* Gift note */}

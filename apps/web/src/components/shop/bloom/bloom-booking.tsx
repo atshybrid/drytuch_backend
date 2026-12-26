@@ -15,17 +15,28 @@ import {
 import { cn, formatInr } from '@/lib/utils';
 import { ChenilleFlower, ChenilleStem } from '@/components/shop/bloom/chenille-stem';
 
+/** A bouquet made in the studio, ready to send. */
+export type BookedDesign = {
+  lines: string[];
+  link: string;
+  total: number | null;
+  stems: number;
+  image: string | null;
+};
+
 type BookingState = {
   open: boolean;
   occasion: string | null;
-  openBooking: (occasion?: string | null) => void;
+  design: BookedDesign | null;
+  openBooking: (occasion?: string | null, design?: BookedDesign | null) => void;
   close: () => void;
 };
 
 export const useBloomBooking = create<BookingState>((set) => ({
   open: false,
   occasion: null,
-  openBooking: (occasion = null) => set({ open: true, occasion }),
+  design: null,
+  openBooking: (occasion = null, design = null) => set({ open: true, occasion, design }),
   close: () => set({ open: false }),
 }));
 
@@ -105,7 +116,7 @@ function tomorrowIso() {
 }
 
 export function BloomBookingSheet() {
-  const { open, occasion: presetOccasion, close } = useBloomBooking();
+  const { open, occasion: presetOccasion, design, close } = useBloomBooking();
   const { data: store } = useQuery({ queryKey: ['store-config'], queryFn: storeApi.config });
   const occasions = occasionsFor(store);
   const flowers = flowersFor(store);
@@ -125,7 +136,7 @@ export function BloomBookingSheet() {
 
   useEffect(() => {
     if (!open) return;
-    setStep(presetOccasion ? 1 : 0);
+    setStep(design ? 2 : presetOccasion ? 1 : 0);
     setOccasion(presetOccasion);
     setTried(false);
     try {
@@ -144,7 +155,7 @@ export function BloomBookingSheet() {
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, presetOccasion, close]);
+  }, [open, presetOccasion, design, close]);
 
   const stems = Object.values(counts).reduce((a, b) => a + b, 0);
   const flowerTotal = useMemo(
@@ -156,7 +167,7 @@ export function BloomBookingSheet() {
 
   if (!open) return null;
 
-  const occasionLabel = occasions.find((o) => o.id === occasion)?.label;
+  const occasionLabel = design ? undefined : occasions.find((o) => o.id === occasion)?.label;
 
   function bump(id: string, delta: number) {
     setCounts((c) => ({ ...c, [id]: Math.max(0, Math.min(24, (c[id] ?? 0) + delta)) }));
@@ -177,15 +188,16 @@ export function BloomBookingSheet() {
       `Hi ${store?.brandName || store?.name || ''}, I'd like to book a custom bouquet.`,
       '',
       occasionLabel ? `Occasion: ${occasionLabel}` : null,
-      picks.length ? `Flowers: ${picks.join(', ')}` : null,
-      colours.length ? `Colours: ${colours.join(', ')}` : null,
-      `Style: ${wrap}`,
+      ...(design ? [...design.lines, `See it: ${design.link}`] : []),
+      !design && picks.length ? `Flowers: ${picks.join(', ')}` : null,
+      !design && colours.length ? `Colours: ${colours.join(', ')}` : null,
+      design ? null : `Style: ${wrap}`,
       `Needed by: ${new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`,
       `Name: ${name.trim()}`,
       `Phone: ${phone.trim()}`,
       city.trim() ? `City / pincode: ${city.trim()}` : null,
       note.trim() ? `Note: ${note.trim()}` : null,
-      flowerTotal > 0 ? `Flower picks (estimate): ${formatInr(flowerTotal)}` : null,
+      (design ? design.total : flowerTotal) ? `Flower picks (estimate): ${formatInr(design?.total ?? flowerTotal)}` : null,
     ].filter((l) => l !== null);
     const url = `https://wa.me/${wa}?text=${encodeURIComponent(lines.join('\n'))}`;
     window.open(url, '_blank', 'noopener');
@@ -200,7 +212,7 @@ export function BloomBookingSheet() {
       <div className="bloom-sheet relative flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-[28px] md:rounded-[28px]">
         <div className="mx-auto mt-2.5 h-1.5 w-11 rounded-full bg-[var(--bloom-line-strong)] md:hidden" />
         <header className="flex items-center gap-2 px-5 pb-2 pt-3">
-          {step > 0 ? (
+          {step > 0 && !design ? (
             <button type="button" onClick={() => setStep(step - 1)} className="bloom-icon-btn" aria-label="Back">
               <ChevronLeft size={20} />
             </button>
@@ -208,14 +220,14 @@ export function BloomBookingSheet() {
             <span className="w-10" />
           )}
           <h2 id="bloom-booking-title" className="bloom-display flex-1 text-center text-[1.25rem] leading-tight">
-            Custom bouquet
+            {design ? 'Send your bouquet' : 'Custom bouquet'}
           </h2>
           <button type="button" onClick={close} className="bloom-icon-btn" aria-label="Close">
             <X size={20} />
           </button>
         </header>
 
-        <StemProgress step={step} />
+        {design ? null : <StemProgress step={step} />}
 
         <div className="flex-1 overflow-y-auto overscroll-contain px-5 pb-4">
           {step === 0 && (
@@ -320,6 +332,17 @@ export function BloomBookingSheet() {
 
           {step === 2 && (
             <section className="space-y-3.5">
+              {design ? (
+                <div className="flex items-center gap-3 rounded-2xl bg-[var(--bloom-petal)] p-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {design.image ? <img src={design.image} alt="Your bouquet" className="h-32 w-28 shrink-0 object-contain" /> : null}
+                  <ul className="space-y-1 text-sm">
+                    {design.lines.map((l) => (
+                      <li key={l}>{l}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               <p className="bloom-lead">Where should we reach you? We confirm the final price and delivery on WhatsApp.</p>
               <Field label="Needed by" error={tried && !date ? 'Pick a date' : null}>
                 <input type="date" min={tomorrowIso()} value={date} onChange={(e) => setDate(e.target.value)} className="bloom-input" />
@@ -340,8 +363,8 @@ export function BloomBookingSheet() {
               <Field label="City or pincode (optional)">
                 <input value={city} onChange={(e) => setCity(e.target.value)} autoComplete="postal-code" className="bloom-input" placeholder="Hyderabad 500072" />
               </Field>
-              <Field label="Card message or idea (optional)">
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="bloom-input resize-none" placeholder="Happy birthday Amma — her favourite is lavender" />
+              <Field label={design ? 'Anything else we should know (optional)' : 'Card message or idea (optional)'}>
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="bloom-input resize-none" placeholder={design ? 'Please call before delivery' : 'Happy birthday Amma — her favourite is lavender'} />
               </Field>
             </section>
           )}
@@ -352,10 +375,10 @@ export function BloomBookingSheet() {
             <span className="text-[var(--bloom-muted)]">
               {step === 0 && !occasionLabel ? 'Takes about a minute' : null}
               {occasionLabel ? `${occasionLabel}, ` : ''}
-              {step > 0 || stems > 0 ? `${stems} ${stems === 1 ? 'stem' : 'stems'}` : null}
-              {colours.length ? `, ${colours.length} colour${colours.length > 1 ? 's' : ''}` : ''}
+              {design ? `${design.stems} ${design.stems === 1 ? 'stem' : 'stems'}` : step > 0 || stems > 0 ? `${stems} ${stems === 1 ? 'stem' : 'stems'}` : null}
+              {!design && colours.length ? `, ${colours.length} colour${colours.length > 1 ? 's' : ''}` : ''}
             </span>
-            {flowerTotal > 0 ? <span className="font-semibold">Flowers {formatInr(flowerTotal)}</span> : null}
+            {(design ? design.total : flowerTotal) ? <span className="font-semibold">Flowers {formatInr(design?.total ?? flowerTotal)}</span> : null}
           </div>
           {step < 2 ? (
             <button type="button" className="bloom-btn w-full" disabled={!canNext} onClick={() => setStep(step + 1)}>
