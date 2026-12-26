@@ -1,30 +1,29 @@
-/** Fly-to-cart from reference hexbee-store.html */
-export function hexbeeFlyToCart(src: HTMLElement | null, targetId: string) {
-  if (!src || typeof window === 'undefined') return;
-  const tgt = document.getElementById(targetId);
-  if (!tgt) return;
-  const a = src.getBoundingClientRect();
-  const b = tgt.getBoundingClientRect();
-  const dot = document.createElement('div');
-  dot.style.cssText =
-    'position:fixed;z-index:9999;width:14px;height:14px;border-radius:50%;background:#F4A916;pointer-events:none';
-  dot.style.left = `${a.left + a.width / 2 - 7}px`;
-  dot.style.top = `${a.top + a.height / 2 - 7}px`;
-  document.body.appendChild(dot);
+/** A drop of honey runs from the button to the cart icon. */
+export function flyToCart(from: HTMLElement | null) {
+  if (!from || typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const target = [...document.querySelectorAll<HTMLElement>('[data-hb-cart]')].find((el) => el.offsetParent !== null || el.getClientRects().length > 0);
+  if (!target) return;
+  const a = from.getBoundingClientRect();
+  const b = target.getBoundingClientRect();
+  const drop = document.createElement('i');
+  drop.className = 'hb-drop';
+  drop.style.left = `${a.left + a.width / 2 - 9}px`;
+  drop.style.top = `${a.top + a.height / 2 - 11}px`;
+  document.body.appendChild(drop);
   const dx = b.left + b.width / 2 - (a.left + a.width / 2);
   const dy = b.top + b.height / 2 - (a.top + a.height / 2);
-  dot.animate(
+  const run = drop.animate(
     [
-      { transform: 'translate(0,0) scale(1)', opacity: 1 },
-      { transform: `translate(${dx}px,${dy}px) scale(.35)`, opacity: 0.2 },
+      { transform: 'translate(0,0) scale(1)' },
+      { transform: `translate(${dx * 0.45}px,${dy * 0.5 - 70}px) scale(1.15)`, offset: 0.45 },
+      { transform: `translate(${dx}px,${dy}px) scale(.4)` },
     ],
-    { duration: 520, easing: 'cubic-bezier(.22,1,.36,1)' },
-  ).onfinish = () => {
-    dot.remove();
-    tgt.classList.add('bump');
-    setTimeout(() => tgt.classList.remove('bump'), 500);
+    { duration: 620, easing: 'cubic-bezier(.4,0,.3,1)' },
+  );
+  const end = () => {
+    drop.remove();
+    target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(1)' }], { duration: 260 });
   };
+  run.onfinish = end;
+  run.oncancel = () => drop.remove();
 }
-
-export const HEXBEE_CART_BTN_ID = 'hexbee-cart-btn';
-export const HEXBEE_TAB_CART_ID = 'hexbee-tab-cart';

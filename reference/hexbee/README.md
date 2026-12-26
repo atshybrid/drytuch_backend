@@ -1,4 +1,6 @@
-# HexBee reference package
+# HexBee reference package (retired)
+
+> Retired in December 2026. The storefront no longer uses this prototype. See `reference/hexbee-2026/README.md` and `.cursor/rules/hexbee.mdc`.
 
 | File | Purpose |
 |------|---------|

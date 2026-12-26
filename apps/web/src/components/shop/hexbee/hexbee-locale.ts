@@ -99,15 +99,3 @@ export function useHexBeeLocale() {
 
   return { prefs, locale, updatePrefs };
 }
-
-export type FilmSceneCopy = { title: string; description: string };
-
-/** English-only until kn/te translation tables are added. */
-export function filmSceneCopy(
-  scene: { t: string; d: string; te?: string },
-  locale: HexBeeLocale,
-): FilmSceneCopy {
-  void locale;
-  void scene.te;
-  return { title: scene.t, description: scene.d };
-}

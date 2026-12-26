@@ -17,7 +17,11 @@ import { BloomAppBar, BloomTabBar } from '@/components/shop/bloom/bloom-chrome';
 import { BloomBookingSheet } from '@/components/shop/bloom/bloom-booking';
 import { BloomFooter } from '@/components/shop/bloom/bloom-footer';
 import { BloomHelpBot } from '@/components/shop/bloom/bloom-help-bot';
+import { HexBeeAppLayout } from '@/components/shop/hexbee/HexBeeAppLayout';
 import { cn } from '@/lib/utils';
+
+/** Pages with no HexBee version of their own; the rest wrap themselves in HexBeeAppLayout. */
+const HEXBEE_INFO_PAGES = new Set(['/about', '/contact', '/faq', '/shipping', '/returns', '/privacy', '/terms']);
 
 /** Shop chrome that respects multi-theme landing pages (AMR / Nish hide grocery shell). */
 export function ShopChrome({ children }: { children: React.ReactNode }) {
@@ -36,6 +40,13 @@ export function ShopChrome({ children }: { children: React.ReactNode }) {
         <BloomBookingSheet />
         <CartDrawer />
       </>
+    );
+  }
+  if (theme === 'hexbee' && HEXBEE_INFO_PAGES.has(pathname)) {
+    return (
+      <HexBeeAppLayout>
+        <div className="hb-info">{children}</div>
+      </HexBeeAppLayout>
     );
   }
   const isFarmMill = theme === 'farm-mill';

@@ -1,51 +1,34 @@
 'use client';
 
-import { useState } from 'react';
-import { hexbeeProductArt, type HexBeeArtKind } from './hexbee-art';
+import { useEffect, useState } from 'react';
+import { isPackArt, packFallback, packImage, type HexBeeKind } from './pack-image';
 
 type Props = {
   src?: string | null;
+  slug?: string;
+  kind?: HexBeeKind;
   alt: string;
-  category?: HexBeeArtKind;
-  tint?: string;
   className?: string;
-  /** Checkout line thumbnail (58×58) vs product card media */
-  variant?: 'card' | 'thumb';
+  eager?: boolean;
 };
 
-export function ProductImage({
-  src,
-  alt,
-  category,
-  tint,
-  className,
-  variant = 'card',
-}: Props) {
+/** Product picture. Falls back to the pack picture when a photo is missing or broken. */
+export function ProductImage({ src, slug, kind = 'honey', alt, className = '', eager = false }: Props) {
+  const wanted = packImage(src, slug, kind);
   const [broken, setBroken] = useState(false);
-  const photoClass = className ?? 'hb-prod-photo';
-
-  if (src && !broken) {
-    return (
-      <img
-        src={src}
-        alt={alt}
-        loading="lazy"
-        decoding="async"
-        onError={() => setBroken(true)}
-        className={photoClass}
-      />
-    );
-  }
-
-  const kind: HexBeeArtKind =
-    category === 'ghee' || category === 'oil' || category === 'honey' ? category : 'honey';
-
+  useEffect(() => setBroken(false), [wanted]);
+  const url = broken ? packFallback(slug, kind) : wanted;
   return (
-    <span
-      className="hb-prod-art"
-      aria-label={alt}
-      role="img"
-      dangerouslySetInnerHTML={{ __html: hexbeeProductArt(kind, tint) }}
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={url}
+      alt={alt}
+      width={560}
+      height={560}
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+      onError={() => setBroken(true)}
+      className={`hb-pic ${isPackArt(url) ? 'is-pack' : 'is-photo'} ${className}`}
     />
   );
 }

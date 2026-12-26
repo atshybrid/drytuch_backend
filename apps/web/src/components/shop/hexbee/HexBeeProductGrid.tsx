@@ -1,159 +1,91 @@
 'use client';
 
+import Link from 'next/link';
+import { cartLineKey, useCart } from '@/store/cart';
+import { useHexBeeShop } from './HexBeeAppLayout';
+import { Icon } from './icons';
+import { Price } from './Price';
 import { ProductImage } from './ProductImage';
 import type { HexBeeCatalogProduct } from './map-product';
-import { formatInr } from '@/lib/utils';
-import { cartLineKey, useCart } from '@/store/cart';
 
-type Filter = 'all' | 'honey' | 'ghee' | 'oil';
+export type HexBeeFilter = 'all' | 'honey' | 'ghee' | 'oil';
+
+const CHIPS: Array<[HexBeeFilter, string]> = [
+  ['all', 'All'],
+  ['honey', 'Honey'],
+  ['ghee', 'Ghee'],
+  ['oil', 'Oils'],
+];
 
 type Props = {
   products: HexBeeCatalogProduct[];
-  filter: Filter;
-  query: string;
-  onFilter: (f: Filter) => void;
-  onOpenPdp: (id: string) => void;
-  onAdd: (p: HexBeeCatalogProduct, el: HTMLElement | null) => void;
+  filter: HexBeeFilter;
+  onFilter: (f: HexBeeFilter) => void;
+  loading?: boolean;
+  query?: string;
 };
 
-function discountPct(price: number, compareAt: number | null) {
-  if (!compareAt || compareAt <= price) return 0;
-  return Math.round((1 - price / compareAt) * 100);
+export function HexBeeProductGrid({ products, filter, onFilter, loading, query = '' }: Props) {
+  const shown = products.filter((p) => filter === 'all' || p.cat === filter);
+  return (
+    <>
+      <div className="hb-chips" role="group" aria-label="Show">
+        {CHIPS.map(([f, label]) => (
+          <button key={f} type="button" aria-pressed={filter === f} onClick={() => onFilter(f)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="hb-grid">
+        {shown.map((p) => (
+          <HexBeeProductCard key={p.id} product={p} />
+        ))}
+        {loading && !shown.length ? Array.from({ length: 4 }, (_, i) => <div key={i} className="hb-card is-wait" />) : null}
+      </div>
+      {!loading && !shown.length ? (
+        <p className="hb-none">{query ? `Nothing matches “${query}”. Try honey, ghee or oil.` : 'Nothing here right now.'}</p>
+      ) : null}
+    </>
+  );
 }
 
-export function HexBeeProductGrid({
-  products,
-  filter,
-  query,
-  onFilter,
-  onOpenPdp,
-  onAdd,
-}: Props) {
-  const items = useCart((s) => s.items);
-
-  const visible = products.filter((p) => {
-    if (filter !== 'all' && p.cat !== filter) return false;
-    if (query && !p.name.toLowerCase().includes(query.toLowerCase())) return false;
-    return true;
-  });
-
+export function HexBeeProductCard({ product: p }: { product: HexBeeCatalogProduct }) {
+  const { addProduct } = useHexBeeShop();
+  const key = cartLineKey({ productId: p.id });
+  const qty = useCart((s) => s.items.find((it) => cartLineKey(it) === key)?.quantity ?? 0);
   return (
-    <section id="products">
-      <div className="wrap">
-        <div className="sec-head" data-reveal>
-          <small>Bestsellers</small>
-          <h2>Loved in 12,000+ kitchens</h2>
-        </div>
-        <div className="filters">
-          {(
-            [
-              ['all', 'All'],
-              ['honey', '🍯 Honey'],
-              ['ghee', '🧈 Ghee'],
-              ['oil', '🫒 Oils'],
-            ] as const
-          ).map(([f, label]) => (
-            <button
-              key={f}
-              type="button"
-              className={`chip${filter === f ? ' active' : ''}`}
-              onClick={() => onFilter(f)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="grid" id="grid">
-          {visible.map((p, i) => {
-            const qty =
-              items.find((it) => it.productId === p.id)?.quantity ?? 0;
-            const off = discountPct(p.price, p.compareAt);
-            return (
-              <div
-                key={p.id}
-                className="card"
-                data-cat={p.cat}
-                data-id={p.id}
-                data-name={p.name.toLowerCase()}
-                data-reveal
-                style={{ transitionDelay: `${(i % 4) * 0.07}s` }}
-                onClick={(e) => {
-                  const t = e.target as HTMLElement;
-                  if (t.closest('.cta, .add, .stepper, button, a')) return;
-                  onOpenPdp(p.id);
-                }}
-              >
-                <div className="media" style={{ background: p.bg }}>
-                  {p.tag ? <span className="tag">{p.tag}</span> : null}
-                  {off > 0 ? <span className="off">{off}% OFF</span> : null}
-                  <ProductImage
-                    src={null}
-                    alt={p.name}
-                    category={p.cat}
-                    tint={p.c}
-                  />
-                </div>
-                <div className="body">
-                  <div className="stars">
-                    ★★★★★<em>{p.rating} ({p.reviews.toLocaleString('en-IN')})</em>
-                  </div>
-                  <h4>{p.name}</h4>
-                  <div className="meta">{p.sizeLabel}</div>
-                  <div className="foot">
-                    <span className="price">
-                      {formatInr(p.price)}
-                      {p.compareAt ? <s>{formatInr(p.compareAt)}</s> : null}
-                    </span>
-                    <span className="cta" data-cta={p.id}>
-                      {qty > 0 ? (
-                        <div className="stepper" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            aria-label="Remove one"
-                            onClick={() => {
-                              useCart.getState().setQty(cartLineKey({ productId: p.id }), qty - 1);
-                            }}
-                          >
-                            −
-                          </button>
-                          <b>{qty}</b>
-                          <button
-                            type="button"
-                            aria-label="Add one"
-                            disabled={p.stock <= 0}
-                            onClick={() => onAdd(p, null)}
-                          >
-                            +
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="add"
-                          data-act="add"
-                          data-id={p.id}
-                          disabled={p.stock <= 0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAdd(p, e.currentTarget);
-                          }}
-                        >
-                          {p.stock <= 0 ? 'Out' : 'Add'}
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-          {visible.length === 0 ? (
-            <div className="no-res">
-              No products match &ldquo;{query}&rdquo;
-            </div>
-          ) : null}
-        </div>
+    <article className={`hb-card is-${p.cat}`}>
+      <Link href={`/products/${p.slug}`} className="hb-card-pic" tabIndex={-1} aria-hidden>
+        <ProductImage src={p.image} slug={p.slug} kind={p.cat} alt="" />
+      </Link>
+      <div className="hb-card-body">
+        <h3>
+          <Link href={`/products/${p.slug}`}>{p.name}</Link>
+        </h3>
+        <p>{p.sizeLabel}</p>
+        <Price product={p} />
+        {qty > 0 ? (
+          <Stepper qty={qty} max={p.stock} onChange={(n) => useCart.getState().setQty(key, n)} label={p.name} />
+        ) : (
+          <button type="button" className="hb-add" disabled={p.stock <= 0} onClick={(e) => addProduct(p, 1, e.currentTarget)}>
+            {p.stock <= 0 ? 'Out of stock' : 'Add'}
+          </button>
+        )}
       </div>
-    </section>
+    </article>
+  );
+}
+
+export function Stepper({ qty, max, min = 0, onChange, label }: { qty: number; max: number; min?: number; onChange: (n: number) => void; label: string }) {
+  return (
+    <div className="hb-step">
+      <button type="button" aria-label={`One less ${label}`} disabled={qty <= min} onClick={() => onChange(qty - 1)}>
+        <Icon name="minus" size={18} />
+      </button>
+      <b aria-live="polite">{qty}</b>
+      <button type="button" aria-label={`One more ${label}`} disabled={qty >= max} onClick={() => onChange(qty + 1)}>
+        <Icon name="plus" size={18} />
+      </button>
+    </div>
   );
 }

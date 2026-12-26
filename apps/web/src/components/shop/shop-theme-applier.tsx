@@ -10,7 +10,6 @@ const CART_SLUG_SESSION = 'gumasta-cart-store-slug';
 
 const DECOR_FONT_ID = 'gumasta-decor-fonts';
 const FARM_FONT_ID = 'gumasta-farm-mill-fonts';
-const HEXBEE_FONT_ID = 'gumasta-hexbee-fonts';
 const DRIED_FOODS_FONT_ID = 'gumasta-dried-foods-fonts';
 const BLOOM_FONT_ID = 'gumasta-bloom-fonts';
 
@@ -58,17 +57,6 @@ function ensureFarmMillFonts() {
   document.head.appendChild(link);
 }
 
-function ensureHexBeeFonts() {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById(HEXBEE_FONT_ID)) return;
-  const link = document.createElement('link');
-  link.id = HEXBEE_FONT_ID;
-  link.rel = 'stylesheet';
-  link.href =
-    'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=Manrope:wght@500;600;700;800&display=swap';
-  document.head.appendChild(link);
-}
-
 /** Pushes tenant brand colors + theme class for the shop shell. */
 export function ShopThemeApplier() {
   const { data: store } = useQuery({
@@ -87,7 +75,6 @@ export function ShopThemeApplier() {
     if (skin === 'bloom-craft') ensureBloomFonts();
     else if (theme === 'home-decor') ensureDecorFonts();
     if (theme === 'farm-mill') ensureFarmMillFonts();
-    if (theme === 'hexbee') ensureHexBeeFonts();
     if (theme === 'dried-foods') ensureDriedFoodsFonts();
     return () => {
       delete document.documentElement.dataset.storeTheme;

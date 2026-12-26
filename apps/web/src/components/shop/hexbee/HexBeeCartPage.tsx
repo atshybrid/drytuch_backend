@@ -1,107 +1,85 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useCart, cartLineKey } from '@/store/cart';
-import { SafeImage } from '@/components/ui/safe-image';
-import { HexBeeAppLayout } from './HexBeeAppLayout';
-import { inr } from './cart-math';
+import { HexBeeAppLayout, useHexBeeShop } from './HexBeeAppLayout';
+import { Stepper } from './HexBeeProductGrid';
 import { ProductImage } from './ProductImage';
-import type { HexBeeArtKind } from './hexbee-art';
+import { inr } from './cart-math';
 
 export function HexBeeCartPage() {
-  const params = useSearchParams();
-  const openCheckout = params.get('checkout') === '1';
-  const { items, setQty, remove, subtotal } = useCart();
-  const total = subtotal();
+  return (
+    <HexBeeAppLayout>
+      <CartBody />
+    </HexBeeAppLayout>
+  );
+}
 
+function CartBody() {
+  const { openCheckout } = useHexBeeShop();
+  const wantsCheckout = useSearchParams().get('checkout') === '1';
+  const { items, setQty, remove } = useCart();
+  const total = useCart((s) => s.subtotal());
+  const opened = useRef(false);
+
+  // /checkout sends people here with ?checkout=1
   useEffect(() => {
-    if (!openCheckout || !items.length) return;
-    const btn = document.getElementById('hexbee-cart-btn');
-    btn?.click();
-  }, [openCheckout, items.length]);
+    if (!wantsCheckout || opened.current || !items.length) return;
+    opened.current = true;
+    openCheckout();
+  }, [wantsCheckout, items.length, openCheckout]);
 
   return (
-    <HexBeeAppLayout subpage title="Your cart">
-      <section className="wrap" style={{ paddingTop: 16, paddingBottom: 120 }}>
-        <div className="sec-head">
-          <small>Checkout</small>
-          <h2>Your bag</h2>
+    <section className="hb-wrap hb-page">
+      <div className="hb-page-head">
+        <h1>Your cart</h1>
+      </div>
+      {!items.length ? (
+        <div className="hb-empty">
+          <p>Your cart is empty.</p>
+          <Link href="/products" className="hb-btn">
+            See all products
+          </Link>
         </div>
-
-        {items.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '48px 16px' }}>
-            <p className="pin-msg">Your cart is empty</p>
-            <Link href="/products" className="btn btn-primary" style={{ marginTop: 16, display: 'inline-block' }}>
-              Browse shop
-            </Link>
-          </div>
-        ) : (
-          <ul className="hb-cart-lines">
-            {items.map((item) => (
-              <li key={cartLineKey(item)} className="hb-cart-line">
-                <div className="hb-cart-thumb">
-                  {item.image ? (
-                    <SafeImage src={item.image} alt="" className="hb-cart-img" />
-                  ) : (
-                    <ProductImage
-                      alt={item.name}
-                      category={(item.hexbeeCat as HexBeeArtKind) ?? 'honey'}
-                      variant="thumb"
-                      className="hb-cart-img"
-                    />
-                  )}
-                </div>
-                <div className="hb-cart-info">
-                  <b>{item.name}</b>
-                  {item.sizeLabel ? <small>{item.sizeLabel}</small> : null}
-                  <div className="hb-cart-qty">
-                    <button
-                      type="button"
-                      aria-label="Decrease"
-                      onClick={() => setQty(cartLineKey(item), item.qty - 1)}
-                    >
-                      −
-                    </button>
-                    <span>{item.qty}</span>
-                    <button
-                      type="button"
-                      aria-label="Increase"
-                      onClick={() => setQty(cartLineKey(item), item.qty + 1)}
-                    >
-                      +
+      ) : (
+        <div className="hb-cart">
+          <ul>
+            {items.map((it) => {
+              const key = cartLineKey(it);
+              return (
+                <li key={key}>
+                  <Link href={`/products/${it.slug}`} className="hb-cart-pic">
+                    <ProductImage src={it.image} slug={it.slug} kind={it.hexbeeCat ?? 'honey'} alt="" />
+                  </Link>
+                  <div className="hb-cart-info">
+                    <Link href={`/products/${it.slug}`}>{it.name}</Link>
+                    {it.sizeLabel ? <small>{it.sizeLabel}</small> : null}
+                    <Stepper qty={it.quantity} max={it.stock} min={1} onChange={(n) => setQty(key, n)} label={it.name} />
+                  </div>
+                  <div className="hb-cart-sum">
+                    <b>{inr(it.price * it.quantity)}</b>
+                    <button type="button" onClick={() => remove(key)}>
+                      Remove
                     </button>
                   </div>
-                </div>
-                <div className="hb-cart-price">
-                  <b>{inr(item.price * item.qty)}</b>
-                  <button type="button" className="hb-cart-remove" onClick={() => remove(cartLineKey(item))}>
-                    Remove
-                  </button>
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
-        )}
-
-        {items.length > 0 ? (
-          <div className="hb-cart-footer">
+          <aside>
             <p>
-              Subtotal <b>{inr(total)}</b>
+              <span>Subtotal</span>
+              <b>{inr(total)}</b>
             </p>
-            <p className="pin-msg">Delivery &amp; coupon applied at checkout</p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: '100%', marginTop: 12 }}
-              onClick={() => document.getElementById('hexbee-cart-btn')?.click()}
-            >
-              Proceed to checkout
+            <small>Delivery and coupon are worked out at checkout.</small>
+            <button type="button" className="hb-btn" onClick={openCheckout}>
+              Go to checkout
             </button>
-          </div>
-        ) : null}
-      </section>
-    </HexBeeAppLayout>
+          </aside>
+        </div>
+      )}
+    </section>
   );
 }

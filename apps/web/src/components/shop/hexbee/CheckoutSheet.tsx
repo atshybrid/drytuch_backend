@@ -11,14 +11,15 @@ import { openStoreCheckout } from '@/lib/store-checkout';
 import { ApiError } from '@/lib/api/client';
 import { cartLineKey, normalizeCartItems, useCart } from '@/store/cart';
 import { computeTotals, inr, normaliseLine } from './cart-math';
-import { HEXBEE_FREE_DELIVERY_MIN } from './hexbee-constants';
+import { HEXBEE_COUPON } from './hexbee-constants';
+import { Icon } from './icons';
 import { ProductImage } from './ProductImage';
-import type { HexBeeArtKind } from './hexbee-art';
+import { Stepper } from './HexBeeProductGrid';
 
 const HB_ADDR_KEY = 'hb_addr';
-const COUPON_CODE = 'HONEY10';
-const COUPON_PCT = 10;
-const COUPON_MIN = 599;
+const COUPON_CODE = HEXBEE_COUPON.code;
+const COUPON_PCT = HEXBEE_COUPON.percent;
+const COUPON_MIN = HEXBEE_COUPON.min;
 
 type Props = {
   open: boolean;
@@ -90,21 +91,23 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
     }
   }, [open, pinDefault]);
 
-  /** Marquee + checkout UX use ₹599; DB seed may still store a higher admin default. */
-  const freeMin = HEXBEE_FREE_DELIVERY_MIN;
+  /** The shop's own delivery settings, the same numbers the API charges with. */
+  const freeMin = Number(store?.freeShippingMin ?? 0);
+  const flatFee = Number(store?.shippingFee ?? 0);
 
   const preview = useMemo(
     () =>
       computeTotals(items, {
-        couponPct: coupon ? COUPON_PCT : 0,
+        couponPct: coupon === COUPON_CODE ? COUPON_PCT : 0,
         couponMin: COUPON_MIN,
-        freeAt: freeMin,
+        freeAt: freeMin > 0 ? freeMin : Infinity,
+        shipFee: flatFee,
       }),
-    [items, coupon, freeMin],
+    [items, coupon, freeMin, flatFee],
   );
 
   useEffect(() => {
-    if (coupon && preview.sub < COUPON_MIN) {
+    if (coupon === COUPON_CODE && preview.sub < COUPON_MIN) {
       setCoupon(null);
       setCouponNote(
         `HONEY10 removed — add ${inr(COUPON_MIN - preview.sub)} more to re-apply`,
@@ -122,12 +125,17 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
     enabled: open && items.length > 0,
   });
 
-  const payTotal = shipping?.total ?? preview.total;
+  const payTotals = shipping?.paymentTotals;
+  const payTotal = (payMethod === 'cod' ? payTotals?.cod : payTotals?.online) ?? shipping?.total ?? preview.total;
+  const onlineOff = payMethod === 'cod' ? 0 : (payTotals?.onlineDiscount ?? 0);
+  const codFee = payMethod === 'cod' ? (payTotals?.codSurcharge ?? 0) : 0;
+  /** Cash orders pay this part online first; the API sets the amount. */
+  const codNow = payMethod === 'cod' ? (payTotals?.codPrepayRequired ?? 0) : 0;
   const shipFee = shipping?.shippingFee ?? preview.ship;
   const couponDisc = shipping?.discountAmount ?? preview.disc;
   const productDisc = Math.max(0, preview.mrp - preview.sub);
 
-  const shipProgress = Math.min(100, (preview.sub / freeMin) * 100);
+  const shipProgress = freeMin > 0 ? Math.min(100, (preview.sub / freeMin) * 100) : 0;
 
   async function onPinInput(v: string) {
     const digits = v.replace(/\D/g, '').slice(0, 6);
@@ -138,11 +146,11 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
     }
     const r = await lookupPincodeDirect(digits);
     if (r) {
-      setPinMsg('✓ Delivery available');
+      setPinMsg(`${r.city || r.district}, ${r.state}`);
       if (!city) setCity(r.city || r.district);
       if (r.state) setStateName(r.state);
     } else {
-      setPinMsg('Delivery in 3–5 days');
+      setPinMsg('We could not find this pincode. Please check it.');
     }
     onPinSaved?.(digits);
   }
@@ -165,25 +173,25 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
 
   async function applyCoupon(code?: string) {
     const raw = (code ?? couponInput).trim().toUpperCase();
-    if (raw !== COUPON_CODE) {
-      toast.error('Invalid coupon code');
+    if (!raw) {
+      toast.error('Enter a coupon code');
       return;
     }
-    if (preview.sub < COUPON_MIN) {
+    if (raw === COUPON_CODE && preview.sub < COUPON_MIN) {
       toast.error(`Add ${inr(COUPON_MIN - preview.sub)} more to use ${COUPON_CODE}`);
       return;
     }
     try {
-      const r = await storeApi.validateCoupon(COUPON_CODE, preview.sub);
+      const r = await storeApi.validateCoupon(raw, preview.sub);
       if (!r.valid) {
         toast.error('Coupon not valid');
         return;
       }
-      setCoupon(COUPON_CODE);
+      setCoupon(raw);
       setCouponNote('');
-      toast.success(`${COUPON_CODE} applied`);
-    } catch {
-      toast.error('Could not validate coupon');
+      toast.success(`${raw} applied`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Could not check the coupon');
     }
   }
 
@@ -221,15 +229,23 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
           toast.error('Cash on delivery is not available');
           return;
         }
-        const created = await storeApi.createOrder({ ...orderPayload, paymentMethod: 'COD' });
-        setSuccess({ orderNumber: created.order.orderNumber, name: name.trim() });
-        clear();
-        setCoupon(null);
-        return;
       }
 
-      const created = await storeApi.createOrder({ ...orderPayload, paymentMethod: 'ONLINE' });
-      const order = created.order;
+      const created = await storeApi.createOrder({
+        ...orderPayload,
+        paymentMethod: payMethod === 'cod' ? 'COD' : 'ONLINE',
+      });
+      let order = created.order;
+      if (payMethod === 'cod') {
+        const first = order.codPrepayRequired ?? codNow;
+        if (first <= 0) {
+          setSuccess({ orderNumber: order.orderNumber, name: name.trim() });
+          clear();
+          setCoupon(null);
+          return;
+        }
+        order = { ...order, total: first };
+      }
       const result = await openStoreCheckout({
         order,
         brandName: store?.brandName || store?.name || 'HexBee',
@@ -266,32 +282,32 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
   const sheetUi = (
     <>
       <div
-        className={`hb-overlay${open ? ' on' : ''}`}
+        className={`hb-veil${open ? ' on' : ''}`}
         onClick={onClose}
         aria-hidden={!open}
-        data-store-theme="hexbee"
       />
       <aside
-        className={`sheet hexbee-checkout-drawer${open ? ' open' : ''}`}
-        data-store-theme="hexbee"
+        className={`hb-sheet hb-checkout${open ? ' open' : ''}`}
+        role="dialog"
+        aria-modal="true"
         aria-label="Checkout"
         aria-hidden={!open}
+        inert={!open}
       >
-        <div className="sheet-top">
-          <div className="grab" />
-          <div className="sheet-head">
+        <div className="hb-sheet-top">
+          <div className="hb-sheet-head">
             <h4>{success ? 'Order confirmed' : 'Checkout'}</h4>
-            <button type="button" className="x" onClick={onClose} aria-label="Close">
-              ✕
+            <button type="button" className="hb-x" onClick={onClose} aria-label="Close">
+              <Icon name="close" size={20} />
             </button>
           </div>
         </div>
-        <div className="sheet-body">
+        <div className="hb-sheet-body">
           {!items.length && !success ? (
             <div className="empty">
               <h4>Your cart is empty</h4>
-              <p>Fresh honey, ghee &amp; oils are waiting.</p>
-              <button type="button" className="btn btn-primary" onClick={onClose}>
+              <p>Add a jar and come back.</p>
+              <button type="button" className="hb-btn" onClick={onClose}>
                 Start shopping
               </button>
             </div>
@@ -299,84 +315,45 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
 
           {success ? (
             <div className="success">
-              <svg className="ok-hex" viewBox="0 0 120 120">
-                <path
-                  className="hx"
-                  d="M60 8l45 26v52l-45 26-45-26V34z"
-                  fill="#FFF4DA"
-                  stroke="#F4A916"
-                  strokeWidth="6"
-                  strokeLinejoin="round"
-                />
-                <path
-                  className="tick"
-                  d="M40 62l14 14 28-30"
-                  fill="none"
-                  stroke="#2F8F46"
-                  strokeWidth="9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
+              <svg className="hb-ok" viewBox="0 0 120 120" aria-hidden>
+                <path d="M60 8l45 26v52l-45 26-45-26V34z" fill="#ffc21f" />
+                <path className="tick" d="M38 61l15 15 30-32" fill="none" stroke="#24170a" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              <h4>Order placed! 🎉</h4>
+              <h4>Order placed</h4>
               <p>Thank you, {success.name.split(' ')[0]}.</p>
               <span className="oid">#{success.orderNumber}</span>
-              <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={onClose}>
+              <button type="button" className="hb-btn is-wide" onClick={onClose}>
                 Continue shopping
               </button>
             </div>
           ) : items.length ? (
             <div id="cartMain">
-              <div
-                className={`shipbar${preview.sub >= freeMin ? ' done' : ''}`}
-              >
-                <small>
-                  {preview.sub >= freeMin
-                    ? '🎉 Free delivery unlocked'
-                    : `Add ${inr(Math.max(0, freeMin - preview.sub))} for free delivery`}
-                </small>
-                <div className="bar">
-                  <i style={{ width: `${shipProgress}%` }} />
+              {freeMin > 0 ? (
+                <div className={`shipbar${preview.sub >= freeMin ? ' done' : ''}`}>
+                  <small>
+                    {preview.sub >= freeMin ? 'Free delivery on this order' : `Add ${inr(freeMin - preview.sub)} more for free delivery`}
+                  </small>
+                  <div className="bar">
+                    <i style={{ transform: `scaleX(${shipProgress / 100})` }} />
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
               <div className="ci-list">
                 {cartLines.map((line) => {
                   const raw = items.find((i) => cartLineKey(i) === line.key);
                   if (!raw) return null;
-                  const cat = (raw.hexbeeCat ?? 'honey') as HexBeeArtKind;
                   return (
                     <div key={line.key} className="ci">
                       <div className="th">
-                        <ProductImage
-                          src={line.image}
-                          alt={line.name}
-                          category={cat}
-                          variant="thumb"
-                        />
+                        <ProductImage src={raw.image} slug={raw.slug} kind={raw.hexbeeCat ?? 'honey'} alt="" />
                       </div>
                       <div className="nm">
                         <b>{line.name}</b>
                         {line.size ? <span>{line.size}</span> : null}
                         <em>{inr(line.price)}</em>
                       </div>
-                      <div className="stepper">
-                        <button
-                          type="button"
-                          aria-label="Remove one"
-                          onClick={() => setQty(line.key, line.qty - 1)}
-                        >
-                          −
-                        </button>
-                        <b>{line.qty}</b>
-                        <button
-                          type="button"
-                          aria-label="Add one"
-                          onClick={() => setQty(line.key, line.qty + 1)}
-                        >
-                          +
-                        </button>
-                      </div>
+                      <Stepper qty={line.qty} max={raw.stock} onChange={(n) => setQty(line.key, n)} label={line.name} />
                     </div>
                   );
                 })}
@@ -385,19 +362,20 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
               <div className="co-sec" id="couponSec">
                 {coupon ? (
                   <div className="cp-on">
-                    🏷️ {coupon} applied · you save {inr(couponDisc)}
+                    <span>{coupon} applied. You save {inr(couponDisc)}</span>
                     <button type="button" onClick={() => setCoupon(null)}>
                       Remove
                     </button>
                   </div>
                 ) : (
                   <>
-                    <h5>🏷️ Coupons &amp; offers</h5>
+                    <h5>Coupon</h5>
                     <div className="cp-row">
                       <input
                         value={couponInput}
                         onChange={(e) => setCouponInput(e.target.value)}
                         placeholder="Enter coupon code"
+                        aria-label="Coupon code"
                         autoComplete="off"
                       />
                       <button type="button" className="cp-apply" onClick={() => void applyCoupon()}>
@@ -409,9 +387,8 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
                       className="cp-sug"
                       onClick={() => void applyCoupon(COUPON_CODE)}
                     >
-                      <span>⬢</span>
                       <span>
-                        <b>{COUPON_CODE}</b> · 10% off on orders above ₹599
+                        <b>{COUPON_CODE}</b> {COUPON_PCT}% off above {inr(COUPON_MIN)}, up to {inr(HEXBEE_COUPON.max)}
                         {preview.sub < COUPON_MIN ? (
                           <>
                             <br />
@@ -419,7 +396,7 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
                           </>
                         ) : null}
                       </span>
-                      <b style={{ marginLeft: 'auto' }}>APPLY</b>
+                      <b>Use</b>
                     </button>
                     {couponNote ? <div className="cp-note">{couponNote}</div> : null}
                   </>
@@ -496,9 +473,15 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
                     [
                       ['upi', 'UPI', 'Google Pay, PhonePe, Paytm'],
                       ['card', 'Credit / Debit card', 'Visa, Mastercard, RuPay'],
-                      ['cod', 'Cash on delivery', 'Pay at your doorstep'],
+                      [
+                        'cod',
+                        'Cash on delivery',
+                        payTotals?.codPrepayRequired
+                          ? `${inr(payTotals.codPrepayRequired)} online now, the rest in cash`
+                          : 'Pay at your door',
+                      ],
                     ] as const
-                  ).map(([v, title, sub]) => (
+                  ).filter(([v]) => v !== 'cod' || store?.codEnabled).map(([v, title, sub]) => (
                     <label key={v} className="pay-opt">
                       <input
                         type="radio"
@@ -522,7 +505,7 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
                 <div className="bill">
                   <div>
                     <span>Item total</span>
-                    <span>{inr(preview.sub)}</span>
+                    <span>{inr(preview.mrp)}</span>
                   </div>
                   {productDisc > 0 ? (
                     <div className="dis">
@@ -540,14 +523,32 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
                     <span>Delivery</span>
                     <span>{shipFee > 0 ? inr(shipFee) : 'FREE'}</span>
                   </div>
+                  {onlineOff > 0 ? (
+                    <div className="dis">
+                      <span>Pay online discount</span>
+                      <span>−{inr(onlineOff)}</span>
+                    </div>
+                  ) : null}
+                  {codFee > 0 ? (
+                    <div>
+                      <span>Cash handling</span>
+                      <span>{inr(codFee)}</span>
+                    </div>
+                  ) : null}
                   <div className="tot">
                     <span>To pay</span>
                     <span>{inr(payTotal)}</span>
                   </div>
-                  {preview.save > 0 ? (
-                    <div className="save">
-                      <span>You save</span>
-                      <span>{inr(preview.save)}</span>
+                  {codNow > 0 ? (
+                    <div>
+                      <span>Pay online now</span>
+                      <span>{inr(codNow)}</span>
+                    </div>
+                  ) : null}
+                  {codNow > 0 ? (
+                    <div>
+                      <span>Cash at delivery</span>
+                      <span>{inr(payTotals?.codBalanceAfterPrepay ?? payTotal - codNow)}</span>
                     </div>
                   ) : null}
                 </div>
@@ -556,17 +557,17 @@ export function HexBeeCheckoutSheet({ open, onClose, store, pinDefault, onPinSav
           ) : null}
         </div>
         {items.length && !success ? (
-          <div className="sheet-foot" id="cartFoot">
+          <div className="hb-sheet-foot" id="cartFoot">
             <div className="pay-sum">
-              <small>To pay</small>
-              <b>{inr(payTotal)}</b>
+              <small>{codNow > 0 ? 'Pay now' : 'To pay'}</small>
+              <b>{inr(codNow > 0 ? codNow : payTotal)}</b>
             </div>
-            <button type="button" className="paybtn" disabled={loading} onClick={() => void pay()}>
+            <button type="button" className="hb-btn" disabled={loading} onClick={() => void pay()}>
               {loading
                 ? 'Processing…'
                 : payMethod === 'cod'
-                  ? `Place order · ${inr(payTotal)}`
-                  : `Proceed to pay ${inr(payTotal)}`}
+                  ? 'Place order'
+                  : 'Pay now'}
             </button>
           </div>
         ) : null}

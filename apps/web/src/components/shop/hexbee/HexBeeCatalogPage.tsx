@@ -1,25 +1,18 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import { storeApi } from '@/lib/api/store';
-import { useCart } from '@/store/cart';
 import { HexBeeAppLayout } from './HexBeeAppLayout';
-import { HexBeeProductGrid } from './HexBeeProductGrid';
-import { HexBeeProductSheet } from './ProductSheet';
-import { mapStoreProductToHexBee, type HexBeeCatalogProduct } from './map-product';
-import { hexbeeFlyToCart, HEXBEE_CART_BTN_ID, HEXBEE_TAB_CART_ID } from './fly-to-cart';
+import { HexBeeProductGrid, type HexBeeFilter } from './HexBeeProductGrid';
+import { Icon } from './icons';
+import { mapStoreProductToHexBee } from './map-product';
 
-type Filter = 'all' | 'honey' | 'ghee' | 'oil';
+const CATEGORY: Record<Exclude<HexBeeFilter, 'all'>, string> = { honey: 'honey', ghee: 'ghee', oil: 'cold-pressed-oils' };
+const TITLE: Record<HexBeeFilter, string> = { all: 'The full shelf', honey: 'Honey', ghee: 'Ghee', oil: 'Cold-pressed oils' };
 
-function flyTarget() {
-  if (typeof window === 'undefined') return HEXBEE_CART_BTN_ID;
-  return window.matchMedia('(max-width:760px)').matches ? HEXBEE_TAB_CART_ID : HEXBEE_CART_BTN_ID;
-}
-
-function slugToFilter(category: string): Filter {
+function slugToFilter(category: string): HexBeeFilter {
   const s = category.toLowerCase();
   if (s.includes('honey') || s.includes('hive')) return 'honey';
   if (s.includes('ghee')) return 'ghee';
@@ -31,93 +24,61 @@ export function HexBeeCatalogPage() {
   const router = useRouter();
   const params = useSearchParams();
   const category = params.get('category') ?? '';
-  const searchParam = params.get('search') ?? '';
+  const search = params.get('search') ?? '';
   const featured = params.get('featured') === 'true';
+  const find = params.get('find') === '1';
+  const filter = slugToFilter(category);
+  const [text, setText] = useState(search);
+  const box = useRef<HTMLInputElement>(null);
 
-  const [filter, setFilter] = useState<Filter>(() => slugToFilter(category));
-  const [pdpId, setPdpId] = useState<string | null>(null);
-
+  // All kinds load once, so the filter buttons answer straight away.
   const { data: catalog, isLoading } = useQuery({
-    queryKey: ['products', 'hexbee-catalog', category, searchParam, featured],
-    queryFn: () =>
-      storeApi.products({
-        category: category || undefined,
-        search: searchParam || undefined,
-        featured: featured ? 'true' : undefined,
-        limit: 60,
-      }),
+    queryKey: ['products', 'hexbee-catalog', search, featured],
+    queryFn: () => storeApi.products({ search: search || undefined, featured: featured ? 'true' : undefined, limit: 60 }),
   });
+  const products = useMemo(() => (catalog?.products ?? []).map(mapStoreProductToHexBee), [catalog]);
 
-  const products = useMemo(
-    () => (catalog?.products ?? []).map(mapStoreProductToHexBee),
-    [catalog],
-  );
-  const pdpProduct = products.find((p) => p.id === pdpId) ?? null;
+  useEffect(() => setText(search), [search]);
+  useEffect(() => {
+    if (find) box.current?.focus();
+  }, [find]);
+
+  function go(change: Record<string, string>) {
+    const q = new URLSearchParams(params.toString());
+    q.delete('find');
+    for (const [k, v] of Object.entries(change)) {
+      if (v) q.set(k, v);
+      else q.delete(k);
+    }
+    const qs = q.toString();
+    router.replace(`/products${qs ? `?${qs}` : ''}`, { scroll: false });
+  }
 
   useEffect(() => {
-    setFilter(slugToFilter(category));
-  }, [category]);
-
-  const addProduct = useCallback((p: HexBeeCatalogProduct, qty: number, el: HTMLElement | null) => {
-    const stock = p.stock > 0 ? p.stock : 0;
-    if (stock <= 0) {
-      toast.error(`${p.name} is out of stock`);
-      return;
-    }
-    useCart.getState().add(
-      {
-        productId: p.id,
-        slug: p.slug,
-        name: p.name,
-        price: p.price,
-        compareAt: p.compareAt,
-        image: p.image,
-        stock,
-        hexbeeCat: p.cat,
-        sizeLabel: p.sizeLabel,
-      },
-      qty,
-      el
-        ? { x: el.getBoundingClientRect().left + el.offsetWidth / 2, y: el.getBoundingClientRect().top + el.offsetHeight / 2 }
-        : null,
-    );
-    hexbeeFlyToCart(el, flyTarget());
-    toast.message(`${p.name} added`);
-  }, []);
+    if (text.trim() === search) return;
+    const t = setTimeout(() => go({ search: text.trim() }), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
 
   return (
-    <HexBeeAppLayout subpage title="Shop all">
-      <section className="wrap" style={{ paddingTop: 12, paddingBottom: 100 }}>
-        <div className="sec-head">
-          <small>Shop</small>
-          <h2>
-            {featured ? 'Bestsellers' : searchParam ? `Search: ${searchParam}` : 'All honey, ghee & oils'}
-          </h2>
+    <HexBeeAppLayout>
+      <section className="hb-wrap hb-page">
+        <div className="hb-page-head">
+          <h1>{search ? `Results for “${search}”` : featured && filter === 'all' ? 'Our picks' : TITLE[filter]}</h1>
+          <label className="hb-search">
+            <Icon name="search" size={20} />
+            <input ref={box} type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search honey, ghee, oils" enterKeyHint="search" aria-label="Search products" />
+          </label>
         </div>
-        {isLoading ? <p className="pin-msg">Loading products…</p> : null}
         <HexBeeProductGrid
           products={products}
           filter={filter}
-          query={searchParam.trim().toLowerCase()}
-          onFilter={(f) => {
-            setFilter(f);
-            const q = new URLSearchParams(params.toString());
-            router.replace(`/products${q.toString() ? `?${q}` : ''}`);
-          }}
-          onOpenPdp={setPdpId}
-          onAdd={(p, el) => addProduct(p, 1, el)}
+          query={search}
+          loading={isLoading}
+          onFilter={(f) => go({ category: f === 'all' ? '' : CATEGORY[f] })}
         />
       </section>
-
-      <HexBeeProductSheet
-        product={pdpProduct}
-        open={!!pdpId}
-        onClose={() => setPdpId(null)}
-        onAdd={addProduct}
-        onBuy={(p, qty) => {
-          addProduct(p, qty, null);
-        }}
-      />
     </HexBeeAppLayout>
   );
 }

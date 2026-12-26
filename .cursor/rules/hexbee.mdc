@@ -1,13 +1,13 @@
 ---
-description: HexBee store theme — design source of truth and porting rules
-globs: apps/web/src/components/shop/hexbee/**,apps/web/src/components/shop/hexbee-*.tsx,apps/web/src/lib/store-theme.ts,apps/web/src/app/globals.css,reference/hexbee/**
+description: HexBee store theme — where the design lives and the rules for changing it
+globs: apps/web/src/components/shop/hexbee/**,apps/web/src/components/shop/hexbee-*.tsx,apps/web/src/lib/store-theme.ts,apps/web/src/styles/hexbee.css,apps/web/public/hexbee/**,reference/hexbee-2026/**
 alwaysApply: false
 ---
-- For the HexBee theme, `reference/hexbee/hexbee-store.html` is the design source of truth. `reference/hexbee/parts/*` are the same code split by area; `reference/hexbee/DESIGN_SPEC.md` lists exact tokens, sizes and timings.
-- Never simplify, redraw or "clean up" SVG paths, gradients, class names, keyframes or timing constants. Copy them verbatim.
-- All illustration colours come from the shared defs in `parts/art-defs.svg`; render them once via `<HexBeeArtDefs/>` (not inside display:none).
-- HexBee CSS is scoped under `html[data-store-theme='hexbee']`; keyframes are global with an `hb-` prefix where duplicated from reference.
-- Product data, cart, coupons, pincode and payments must use Gumasta APIs/stores — the reference's sample data and localStorage logic are placeholders only.
-- Mobile app mode is ≤760px and must match the reference: app header, bottom tab bar, sticky cart bar, bottom sheets.
-- Respect prefers-reduced-motion exactly as the reference does.
-- Regenerate scoped CSS after reference HTML changes: `node scripts/build-hexbee-theme-css.mjs`.
+- Source of truth: the skin code in `apps/web/src/components/shop/hexbee/` and `apps/web/src/styles/hexbee.css`. The scripts and licences for its pictures are in `reference/hexbee-2026/`.
+- `reference/hexbee/` (the old `hexbee-store.html` prototype, art defs and film) is **retired**. Do not port from it.
+- HexBee CSS is scoped under `html[data-store-theme='hexbee']`, never unscoped selectors; classes and keyframes use the `hb-` prefix. Sheets render in a portal on `body`, so do not scope them under `.hb-shell`.
+- One bee for the whole home page: `BeeJourney` flies between `BeeStop` markers. Move the bee by moving a marker, not by changing the flight code. Do not put `mask-image` on the canvas (it halves the frame rate).
+- Product data, cart, coupons, pincode and payments use Gumasta APIs and stores. Delivery fee, free-delivery limit, online discount and COD come from store settings, never from constants.
+- No invented ratings, reviews, customer counts, lab tests, certificates or delivery promises.
+- Phone layout is ≤760px: app header, bottom tab bar, sticky buy bar, bottom sheets. No sideways scroll at 375px.
+- `prefers-reduced-motion`: the flying bee is off and still bees sit at the stops.

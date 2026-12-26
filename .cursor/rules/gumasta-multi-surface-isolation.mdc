@@ -12,15 +12,15 @@ One repo, many **products** (manufacturing ERP, cafe, ecommerce/HexBee shop, sal
 | Surface | Web marker | API / client |
 |--------|------------|--------------|
 | Manufacturing desk | `[data-mfg-desk]`, route `(manufacturing)/`, middleware `x-gumasta-surface: mfg-desk` | Same Nest; tenant JWT |
-| Tenant shop / HexBee | `[data-store-theme='hexbee']`, `.hexbee-shell` | Store routes, custom domain |
+| Tenant shop / HexBee | `[data-store-theme='hexbee']`, `.hb-shell` | Store routes, custom domain |
 | Cafe / salon / etc. | Own layout + theme tokens | Tenant-scoped modules |
 | Mobile | `apps/mobile` — **platform API host only** | Not tenant custom domain for base URL |
 | Platform admin | `gumasta.amoghnya.in`, superadmin routes | Platform JWT |
 
 ## CSS rules (web)
 
-1. **Never add global selectors** in `globals.css`, `hexbee-reference.css`, or shop themes that match Tailwind utilities or generic names: `.grid`, `.card`, `.chip`, `.tag`, `input`, `button` **without** a surface prefix.
-2. **Shop / HexBee** styles → scope under `html[data-store-theme='hexbee'] .hexbee-shell …` (or a dedicated prefix like `.hb-prod-`).
+1. **Never add global selectors** in `globals.css`, `hexbee.css`, or shop themes that match Tailwind utilities or generic names: `.grid`, `.card`, `.chip`, `.tag`, `input`, `button` **without** a surface prefix.
+2. **Shop / HexBee** styles → scope under `html[data-store-theme='hexbee']` with the `.hb-` class prefix.
 3. **Manufacturing** → use `MfgInput`, `MfgCard`, `MfgBtn`, `[data-mfg-form-grid]`; avoid reusing shop class names.
 4. **Do not** `@import` shop reference CSS into manufacturing-only bundles without scoping (today: single `globals.css` — scoping is mandatory).
 5. Before merging web UI changes, smoke **two URLs**: manufacturing path (e.g. `/manufacturing/hrm/employees/new`) **and** one unrelated surface if you touched shared CSS.

@@ -66,11 +66,11 @@ export const THEME_BRAND_PRESETS: Record<StoreSkinId, ThemeBrandPreset> = {
   hexbee: {
     id: 'hexbee',
     label: 'HexBee / honey & oils',
-    blurb: 'Warm brown + golden honey — animated storefront.',
-    primaryColor: '#3A2210',
-    secondaryColor: '#F4A916',
-    primaryLabel: 'Cocoa brown (primary)',
-    secondaryLabel: 'Honey gold (accent)',
+    blurb: 'Bright honey yellow + dark ink, with a bee that flies down the page.',
+    primaryColor: '#24170A',
+    secondaryColor: '#FFC21F',
+    primaryLabel: 'Dark ink (primary)',
+    secondaryLabel: 'Honey yellow (accent)',
   },
   'home-decor': {
     id: 'home-decor',
@@ -286,13 +286,13 @@ export function homeCopy(store: StoreConfig | undefined, theme: StoreThemeId) {
       bestsellers: 'Best sellers',
       categoriesTitle: 'Honey · Ghee · Oils',
       categoriesEyebrow: 'Shop',
-      ctaTitle: 'Stock your pantry honestly',
-      ctaBody: 'Raw honey, bilona ghee and cold-pressed oils — sealed fresh to your door.',
+      ctaTitle: 'Stock your pantry',
+      ctaBody: 'Raw honey, bilona ghee and cold-pressed oils.',
       ctaShop: 'Shop HexBee',
       shelfTitle: 'Pantry favourites',
       tagline:
         store?.metaDescription ||
-        'Pure honey, bilona ghee and wooden-ghani oils — traceable batches, no shortcuts.',
+        'Raw honey, bilona ghee and cold-pressed oils.',
     };
   }
 
@@ -386,23 +386,22 @@ export function applyStoreCssVars(
   }
 
   if (theme === 'hexbee') {
-    const primary = store.primaryColor?.trim() || preset.primaryColor;
-    const secondary = store.secondaryColor?.trim() || preset.secondaryColor;
-    root.style.setProperty('--color-forest', primary);
-    root.style.setProperty('--color-forest-deep', '#2A1E0F');
-    root.style.setProperty('--color-forest-soft', '#6B4E2E');
-    root.style.setProperty('--color-ink', '#2A1E0F');
-    root.style.setProperty('--color-leaf', '#5C7A3A');
-    root.style.setProperty('--color-accent', secondary);
-    root.style.setProperty('--color-leaf-soft', '#D4C4A8');
-    root.style.setProperty('--color-meadow', '#FFF8EB');
-    root.style.setProperty('--color-meadow-deep', '#F5E6C8');
-    root.style.setProperty('--color-sand', '#FFFBF5');
-    root.style.setProperty('--color-sand-deep', '#F3E8D6');
-    root.style.setProperty('--color-sun', secondary);
-    root.style.setProperty('--color-sun-deep', '#C4840F');
-    root.style.setProperty('--font-display', '"Fraunces", Georgia, serif');
-    root.style.setProperty('--font-sans', '"Manrope", ui-sans-serif, system-ui, sans-serif');
+    // Fixed palette: the skin's pictures are lit for this yellow (styles/hexbee.css has the same values).
+    root.style.setProperty('--color-forest', '#24170A');
+    root.style.setProperty('--color-forest-deep', '#24170A');
+    root.style.setProperty('--color-forest-soft', '#6A5236');
+    root.style.setProperty('--color-ink', '#24170A');
+    root.style.setProperty('--color-leaf', '#8F4D00');
+    root.style.setProperty('--color-accent', '#F2A30F');
+    root.style.setProperty('--color-leaf-soft', '#FFE08A');
+    root.style.setProperty('--color-meadow', '#FFF3D1');
+    root.style.setProperty('--color-meadow-deep', '#FFE9AE');
+    root.style.setProperty('--color-sand', '#FFF9EA');
+    root.style.setProperty('--color-sand-deep', '#FDF0CF');
+    root.style.setProperty('--color-sun', '#FFC21F');
+    root.style.setProperty('--color-sun-deep', '#8F4D00');
+    root.style.setProperty('--font-display', '"HexBee Display", "DM Sans", system-ui, sans-serif');
+    root.style.setProperty('--font-sans', '"DM Sans", ui-sans-serif, system-ui, sans-serif');
     return;
   }
 

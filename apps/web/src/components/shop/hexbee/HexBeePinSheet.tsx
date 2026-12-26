@@ -8,6 +8,7 @@ import {
   localeDisplayLabel,
   localeFromState,
 } from './hexbee-locale';
+import { Icon } from './icons';
 
 export function HexBeePinSheet({
   open,
@@ -47,28 +48,28 @@ export function HexBeePinSheet({
       setState(r.state);
       setMsg(`✓ ${r.city || r.district}, ${r.state}`);
     } else {
-      setMsg('Delivery in 3–5 days');
+      setMsg('We could not find this pincode. You can still pick your state.');
       setCity('');
     }
   }
 
   return (
     <>
-      <div className={`overlay${open ? ' on' : ''}`} onClick={onClose} />
-      <aside className={`sheet${open ? ' open' : ''}`} aria-label="Delivery location">
-        <div className="sheet-top">
-          <div className="grab" />
-          <div className="sheet-head">
+      <div className={`hb-veil${open ? ' on' : ''}`} onClick={onClose} />
+      <aside role="dialog" aria-modal="true" className={`hb-sheet${open ? ' open' : ''}`} aria-label="Delivery location">
+        <div className="hb-sheet-top">
+          <div className="hb-sheet-head">
             <h4>Delivery location</h4>
-            <button type="button" className="x" onClick={onClose}>
-              ✕
+            <button type="button" className="hb-x" onClick={onClose} aria-label="Close">
+              <Icon name="close" size={20} />
             </button>
           </div>
         </div>
-        <div className="sheet-body">
+        <div className="hb-sheet-body">
           <div className="field">
-            <label>Enter pincode</label>
+            <label htmlFor="hb-pin">Pincode</label>
             <input
+              id="hb-pin"
               inputMode="numeric"
               maxLength={6}
               value={pin}
@@ -81,15 +82,15 @@ export function HexBeePinSheet({
               autoComplete="postal-code"
             />
           </div>
-          <div className={`pin-msg${msg ? ' ok' : ''}`}>{msg}</div>
-          <div className="field" style={{ marginTop: 12 }}>
+          <div className="hb-note" aria-live="polite">{msg}</div>
+          <div className="field">
             <label>Or pick your state</label>
-            <div className="cat-row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+            <div className="hb-chips">
               {HEXBEE_STATE_PICKS.map((s) => (
                 <button
                   key={s}
                   type="button"
-                  className={`chip${state === s ? ' on' : ''}`}
+                  aria-pressed={state === s}
                   onClick={() => setState(s === 'Other' ? '' : s)}
                 >
                   {s}
@@ -97,13 +98,10 @@ export function HexBeePinSheet({
               ))}
             </div>
           </div>
-          <p className="pin-msg ok" style={{ marginTop: 10 }}>
-            Shop language: {languageLabel}
-          </p>
+          <p className="hb-note">Shop language: {languageLabel}</p>
           <button
             type="button"
-            className="btn btn-primary"
-            style={{ width: '100%', marginTop: 12 }}
+            className="hb-btn is-wide"
             onClick={() => {
               if (!/^\d{6}$/.test(pin) && !state) {
                 toast.error('Enter pincode or pick a state');

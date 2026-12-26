@@ -7,6 +7,7 @@ import { Check, Play, Plus, ShoppingBag } from 'lucide-react';
 import { ProductCard } from '@/components/shop/product-card';
 import { AmrAgroProductDetail } from '@/components/shop/amr-agro-product-detail';
 import { DriedFoodsProductDetail } from '@/components/shop/dried-foods-product-detail';
+import { HexBeeProductDetail } from '@/components/shop/hexbee/HexBeeProductDetail';
 import { CustomOrderPanel, customOrderEnabledForProduct } from '@/components/shop/custom-order-panel';
 import { parseCustomOrderConfig } from '@/lib/custom-order-config';
 import { SafeImage } from '@/components/ui/safe-image';
@@ -47,6 +48,9 @@ export function ProductDetailClient({
     return (
       <AmrAgroProductDetail product={product} variants={variants} related={related} />
     );
+  }
+  if (theme === 'hexbee') {
+    return <HexBeeProductDetail product={product} variants={variants} related={related} />;
   }
   if (theme === 'dried-foods') {
     return (

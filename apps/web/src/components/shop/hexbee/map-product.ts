@@ -1,59 +1,56 @@
 import type { StoreProduct } from '@/lib/api/types';
-import type { HexBeeArtKind } from './hexbee-art';
+import { packImage, type HexBeeKind } from './pack-image';
 
 export type HexBeeCatalogProduct = {
   id: string;
   slug: string;
   name: string;
-  cat: HexBeeArtKind;
-  tag?: string;
-  bg: string;
-  c: string;
-  rating: number;
-  reviews: number;
+  cat: HexBeeKind;
+  featured: boolean;
   desc: string;
-  hl: string[];
-  image: string | null;
+  /** The shop's own photo when it has one, else our pack picture. */
+  image: string;
   price: number;
+  /** Real MRP from the admin, only when it is above the price. */
   compareAt: number | null;
+  off: number;
   stock: number;
   sizeLabel: string;
 };
 
-const CAT_BG: Record<HexBeeArtKind, { bg: string; c: string }> = {
-  honey: { bg: '#FFE9A8', c: '#E08A08' },
-  ghee: { bg: '#FFF4C9', c: '#F2CD5C' },
-  oil: { bg: '#EEF4D4', c: '#D9A520' },
-};
-
-export function hexbeeCatFromSlug(categorySlug: string): HexBeeArtKind {
+export function hexbeeCatFromSlug(categorySlug: string): HexBeeKind {
   const s = categorySlug.toLowerCase();
   if (s.includes('honey')) return 'honey';
   if (s.includes('ghee')) return 'ghee';
   return 'oil';
 }
 
+function sizeText(p: StoreProduct): string {
+  const w = Number(p.weight);
+  const unit = p.unit?.trim() ?? '';
+  if (!w) return unit;
+  if (w >= 1000 && /^ml$/i.test(unit)) return `${w / 1000} L`;
+  if (w >= 1000 && /^g$/i.test(unit)) return `${w / 1000} kg`;
+  return `${w} ${unit}`.trim();
+}
+
 export function mapStoreProductToHexBee(p: StoreProduct): HexBeeCatalogProduct {
   const cat = hexbeeCatFromSlug(p.category?.slug ?? '');
-  const palette = CAT_BG[cat];
-  const sizeLabel =
-    p.weight && p.unit ? `${p.weight} ${p.unit}` : p.unit ?? 'Standard';
+  const price = Number(p.price) || 0;
+  const mrp = Number(p.compareAt) || 0;
+  const compareAt = mrp > price ? mrp : null;
   return {
     id: p.id,
     slug: p.slug,
     name: p.name,
     cat,
-    tag: p.featured ? 'Bestseller' : undefined,
-    bg: palette.bg,
-    c: palette.c,
-    rating: 4.8,
-    reviews: 120,
+    featured: Boolean(p.featured),
     desc: p.description ?? '',
-    hl: p.tags?.length ? p.tags.slice(0, 4) : ['🧪 Lab tested', '🌿 Farm direct'],
-    image: p.image,
-    price: p.price,
-    compareAt: p.compareAt ?? Math.round(p.price * 1.15),
-    stock: typeof p.stock === 'number' && p.stock > 0 ? p.stock : 99,
-    sizeLabel,
+    image: packImage(p.image, p.slug, cat),
+    price,
+    compareAt,
+    off: compareAt ? Math.round((1 - price / compareAt) * 100) : 0,
+    stock: Math.max(0, Number(p.stock) || 0),
+    sizeLabel: sizeText(p),
   };
 }

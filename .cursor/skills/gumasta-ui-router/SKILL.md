@@ -22,7 +22,7 @@ Read **before** large UI changes. Pick **one primary aesthetic per surface** —
 | Manufacturing | `gumasta-manufacturing-desk.mdc` + `Mfg*` components — **not** generic shadcn admin |
 | Mobile ERP | `react-native-erp.mdc` + existing tokens (`ui.tsx`, `mfg-ui.tsx`) |
 
-**Inspect codebase first** — tokens, layouts, existing shop themes (`hexbee-reference`, store shells), admin routes under `apps/web`.
+**Inspect codebase first** — tokens, layouts, existing shop themes (`hexbee.css`, store shells), admin routes under `apps/web`.
 
 ## 1. Which skill to apply
 

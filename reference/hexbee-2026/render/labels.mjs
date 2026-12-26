@@ -1,0 +1,9 @@
+import fs from 'fs';
+const items={honey500:['Wild Forest','Honey','Net wt. 500 g',2.16,.89],honey250:['Raw','Honey','Net wt. 250 g',1.78,.70],ghee500:['Bilona Cow','Ghee','Net vol. 500 ml',1.95,.80],ghee1000:['A2 Cow','Ghee','Net vol. 1 L',2.21,.92],oil_groundnut:['Groundnut','Cold-Pressed Oil','Net vol. 1 L',1.87,1.12],oil_sesame:['Sesame','Cold-Pressed Oil','Net vol. 500 ml',1.62,1.12],oil_coconut:['Coconut','Cold-Pressed Oil','Net vol. 500 ml',1.62,1.12]};
+const logo='data:image/png;base64,'+fs.readFileSync(process.argv[2]).toString('base64');
+items.plain_honey=['Honey','','',2.16,.89];items.plain_ghee=['Ghee','','',1.95,.80];items.plain_oil=['Cold-Pressed','Oil','',1.62,1.12];
+for(const [k,[a,b,n,w,h]] of Object.entries(items)){const H=760,W=Math.round(H*w/h);const oil=k.includes('oil');
+fs.writeFileSync(new URL(`./${k}.html`,import.meta.url),`<!doctype html><meta charset=utf8><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=DM+Sans:wght@600;700&display=swap" rel=stylesheet><style>*{margin:0;box-sizing:border-box}body{width:${W}px;height:${H}px;background:#fffaf0;position:relative;overflow:hidden;color:#26190b;text-align:center;font-family:'DM Sans'}
+.t{position:absolute;left:0;right:0;height:34px;background:#f2a30f}.top{top:0}.bot{bottom:0}.i{position:absolute;inset:34px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${oil?10:4}px}
+img{height:${oil?300:350}px;mix-blend-mode:multiply;object-fit:contain}h1{font:800 ${oil?112:134}px/.95 Fraunces;letter-spacing:-.02em}h2{font:600 ${oil?64:100}px/1.05 Fraunces;color:#a35a00}p{font-weight:700;font-size:36px;letter-spacing:.05em;margin-top:12px}</style><div class="t top"></div><div class=i><img src="${logo}"><h1>${a}</h1><h2>${b}</h2><p>${n}</p></div><div class="t bot"></div>`);
+console.log(k,W,H)}

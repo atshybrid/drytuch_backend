@@ -34,8 +34,8 @@ function shopChromeColors(store: Awaited<ReturnType<typeof fetchStoreConfig>>) {
   }
   if (theme === 'hexbee') {
     return {
-      theme: store.primaryColor?.trim() || '#3D2914',
-      background: '#FFFBF5',
+      theme: '#FFC21F',
+      background: '#FFF9EA',
     };
   }
   if (theme === 'dried-foods') {
