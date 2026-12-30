@@ -7,7 +7,8 @@ export type OrderQueue =
   | 'packing'
   | 'ready_ship'
   | 'in_transit'
-  | 'delivered';
+  | 'delivered'
+  | 'cancelled';
 
 export const ORDER_QUEUES: Array<{ id: OrderQueue; label: string }> = [
   { id: 'all', label: 'All' },
@@ -17,6 +18,7 @@ export const ORDER_QUEUES: Array<{ id: OrderQueue; label: string }> = [
   { id: 'ready_ship', label: 'Ready to ship' },
   { id: 'in_transit', label: 'In transit' },
   { id: 'delivered', label: 'Delivered' },
+  { id: 'cancelled', label: 'Cancelled' },
 ];
 
 function isCodOrder(o: StoreOrder): boolean {
@@ -101,13 +103,13 @@ export function orderListActionChip(
 
 export function listSummary(orders: StoreOrder[]) {
   const counts = countByQueue(orders);
-  const cancelled = orders.filter((o) => o.status === 'CANCELLED').length;
   const paid = orders.filter((o) => isFulfillmentPaid(o) && o.status !== 'CANCELLED').length;
-  return { ...counts, cancelled, paid };
+  return { ...counts, paid };
 }
 
 export function matchesQueue(o: StoreOrder, queue: OrderQueue): boolean {
   if (queue === 'all') return true;
+  if (queue === 'cancelled') return o.status === 'CANCELLED';
   if (queue === 'unpaid') return isOpenUnpaid(o);
   const q = orderQueue(o);
   if (queue === 'packing') {
@@ -120,6 +122,8 @@ export function matchesQueue(o: StoreOrder, queue: OrderQueue): boolean {
     );
   }
   if (queue === 'ready_ship') {
+    // Closed or already shipped orders keep their packed weight, so check status too.
+    if (q !== 'ready_ship' && q !== 'to_pack') return false;
     return (
       isFulfillmentPaid(o) &&
       !o.delhiveryWaybill &&
@@ -139,6 +143,7 @@ export function countByQueue(orders: StoreOrder[]): Record<OrderQueue, number> {
     ready_ship: 0,
     in_transit: 0,
     delivered: 0,
+    cancelled: 0,
   };
   for (const o of orders) {
     if (matchesQueue(o, 'unpaid')) counts.unpaid += 1;
@@ -147,6 +152,7 @@ export function countByQueue(orders: StoreOrder[]): Record<OrderQueue, number> {
     if (matchesQueue(o, 'ready_ship')) counts.ready_ship += 1;
     if (matchesQueue(o, 'in_transit')) counts.in_transit += 1;
     if (matchesQueue(o, 'delivered')) counts.delivered += 1;
+    if (matchesQueue(o, 'cancelled')) counts.cancelled += 1;
   }
   return counts;
 }
@@ -160,6 +166,38 @@ export function pipelineStep(order: StoreOrder): number {
   if (!pickup && order.status !== 'SHIPPED' && order.status !== 'DELIVERED') return 4;
   if (order.status !== 'DELIVERED') return 5;
   return 6;
+}
+
+export type OrderBadge = { label: string; className: string };
+
+/** How the parcel goes out. Always shown, so a standard order is never left unlabelled. */
+export function orderDeliveryBadge(o: StoreOrder): OrderBadge {
+  return o.deliveryMethod === 'SAME_DAY'
+    ? { label: 'Same-day', className: 'bg-violet-100 text-violet-900' }
+    : { label: 'Standard', className: 'bg-slate-100 text-slate-700' };
+}
+
+/** Whether the money is in, and what is still to be collected. */
+export function orderPaymentBadge(o: StoreOrder): OrderBadge {
+  const ok = 'bg-emerald-100 text-emerald-900';
+  const due = 'bg-amber-100 text-amber-900';
+  const off = 'bg-slate-100 text-slate-700';
+  if (o.paymentStatus === 'REFUNDED') return { label: 'Refunded', className: off };
+  if (isCodOrder(o)) {
+    if (o.paymentStatus === 'PAID') return { label: 'COD, cash collected', className: ok };
+    if (o.status === 'CANCELLED') return { label: 'COD', className: off };
+    if (!isFulfillmentPaid(o)) return { label: 'COD, advance not paid', className: due };
+    const balance = Math.round(Number(o.codBalanceDue ?? 0));
+    return balance > 0
+      ? { label: `COD, collect ₹${balance.toLocaleString('en-IN')}`, className: due }
+      : { label: 'COD', className: due };
+  }
+  if (o.paymentStatus === 'PAID') return { label: 'Paid online', className: ok };
+  if (o.status === 'CANCELLED') return { label: 'Not paid', className: off };
+  return {
+    label: o.paymentStatus === 'FAILED' ? 'Payment failed' : 'Not paid',
+    className: due,
+  };
 }
 
 export type NextStepTone = 'act' | 'wait' | 'move' | 'done' | 'off';
@@ -186,7 +224,7 @@ export function orderNextStep(o: StoreOrder): { label: string; hint: string; ton
   if (!isFulfillmentPaid(o)) {
     return cod
       ? {
-          label: 'Waiting for prepay',
+          label: 'Waiting for advance',
           hint: `Customer must pay ${inr(Number(o.codPrepayRequired ?? 0))} online first. Don't pack yet.`,
           tone: 'wait',
         }
@@ -228,7 +266,7 @@ export function orderNextStep(o: StoreOrder): { label: string; hint: string; ton
     };
   }
   const payNote = !cod
-    ? 'Paid online.'
+    ? 'Pack the items, then book the courier.'
     : balance > 0
       ? `COD: collect ${inr(balance)} cash on delivery.`
       : 'COD order.';

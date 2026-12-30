@@ -16,13 +16,7 @@ function orderItemGallery(order: StoreOrder): LightboxImage[] {
     }));
 }
 
-export function AdminOrderProducts({
-  order,
-  compact,
-}: {
-  order: StoreOrder;
-  compact?: boolean;
-}) {
+export function AdminOrderProducts({ order, compact }: { order: StoreOrder; compact?: boolean }) {
   const itemCount = order.itemCount ?? order.items.reduce((s, i) => s + i.quantity, 0);
   const hasGst = Number(order.gstAmount ?? 0) > 0;
   const gallery = orderItemGallery(order);
@@ -46,8 +40,8 @@ export function AdminOrderProducts({
           <p className="text-lg font-bold text-forest">{formatInr(order.total)}</p>
         </div>
       ) : (
-        <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">
-          Line items ({itemCount}) · tap image to zoom
+        <p className="mb-3 text-[0.95rem] font-bold" style={{ fontFamily: 'var(--font-archivo)' }}>
+          Items ({itemCount})
         </p>
       )}
 
@@ -111,7 +105,7 @@ export function AdminOrderProducts({
         })}
       </ul>
 
-      {order.notes ? (
+      {!compact && order.notes ? (
         <div className="mt-4 flex gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2.5 text-sm">
           <StickyNote size={16} className="mt-0.5 shrink-0 text-amber-800" />
           <div>
@@ -123,38 +117,40 @@ export function AdminOrderProducts({
         </div>
       ) : null}
 
-      {order.couponCode ? (
+      {!compact && order.couponCode ? (
         <p className="mt-3 text-xs text-leaf">
           Coupon applied: <strong>{order.couponCode}</strong>
         </p>
       ) : null}
 
-      <div className="mt-4 space-y-1.5 border-t border-forest/10 pt-4 text-sm">
-        <div className="flex justify-between text-muted">
-          <span>Subtotal</span>
-          <span>{formatInr(order.subtotal)}</span>
-        </div>
-        {order.discountAmount > 0 && (
-          <div className="flex justify-between text-leaf">
-            <span>Discount</span>
-            <span>−{formatInr(order.discountAmount)}</span>
-          </div>
-        )}
-        <div className="flex justify-between text-muted">
-          <span>Delivery</span>
-          <span>{order.shippingFee <= 0 ? 'Free' : formatInr(order.shippingFee)}</span>
-        </div>
-        {hasGst && Number(order.cgstAmount ?? 0) > 0 && (
+      {compact ? null : (
+        <div className="mt-4 space-y-1.5 border-t border-forest/10 pt-4 text-sm">
           <div className="flex justify-between text-muted">
-            <span>GST (incl.)</span>
-            <span>{formatInr(order.gstAmount ?? 0)}</span>
+            <span>Subtotal</span>
+            <span>{formatInr(order.subtotal)}</span>
           </div>
-        )}
-        <p className="flex justify-between border-t border-forest/10 pt-2 text-base font-bold text-forest">
-          <span>Order total</span>
-          <span>{formatInr(order.total)}</span>
-        </p>
-      </div>
+          {order.discountAmount > 0 && (
+            <div className="flex justify-between text-leaf">
+              <span>Discount</span>
+              <span>−{formatInr(order.discountAmount)}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-muted">
+            <span>Delivery</span>
+            <span>{order.shippingFee <= 0 ? 'Free' : formatInr(order.shippingFee)}</span>
+          </div>
+          {hasGst && Number(order.cgstAmount ?? 0) > 0 && (
+            <div className="flex justify-between text-muted">
+              <span>GST (incl.)</span>
+              <span>{formatInr(order.gstAmount ?? 0)}</span>
+            </div>
+          )}
+          <p className="flex justify-between border-t border-forest/10 pt-2 text-base font-bold text-forest">
+            <span>Order total</span>
+            <span>{formatInr(order.total)}</span>
+          </p>
+        </div>
+      )}
     </div>
   );
 }

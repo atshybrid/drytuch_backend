@@ -19,7 +19,9 @@ import {
   isFulfillmentPaid,
   matchesQueue,
   type OrderQueue,
+  orderDeliveryBadge,
   orderNextStep,
+  orderPaymentBadge,
   NEXT_STEP_TONE_CLASS,
 } from '@/lib/admin-order-queue';
 
@@ -336,15 +338,8 @@ export default function AdminOrdersPage() {
                   >
                     {(() => {
                       const step = orderNextStep(o);
-                      const isCod = o.paymentMethod === 'COD' || o.paymentMode === 'COD';
-                      const payLabel =
-                        o.paymentStatus === 'REFUNDED'
-                          ? 'Refunded'
-                          : isCod
-                            ? 'COD'
-                            : o.paymentStatus === 'PAID'
-                              ? 'Paid online'
-                              : 'Not paid';
+                      const pay = orderPaymentBadge(o);
+                      const delivery = orderDeliveryBadge(o);
                       return (
                         <>
                           <div className="flex items-baseline justify-between gap-3">
@@ -356,22 +351,24 @@ export default function AdminOrdersPage() {
                             </p>
                           </div>
                           <p className="mt-0.5 truncate text-[0.72rem] text-[var(--nc-ink-soft)]">
-                            {o.orderNumber} · {fmtWhen(o.createdAt)} · {payLabel}
-                            {o.deliveryMethod === 'SAME_DAY' ? ' · Same-day' : ''}
+                            {fmtWhen(o.createdAt)} · {o.shippingCity} · {o.orderNumber}
                           </p>
-                          <p className="mt-2 flex items-center gap-2">
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[0.72rem] font-semibold">
                             <span
                               className={cn(
-                                'shrink-0 rounded-full px-2.5 py-1 text-[0.72rem] font-semibold',
+                                'rounded-full px-2.5 py-1',
                                 NEXT_STEP_TONE_CLASS[step.tone],
                               )}
                             >
                               {step.label}
                             </span>
-                            <span className="min-w-0 truncate text-[0.72rem] text-[var(--nc-ink-soft)]">
-                              {step.hint}
+                            <span className={cn('rounded-md px-2 py-1', delivery.className)}>
+                              {delivery.label}
                             </span>
-                          </p>
+                            <span className={cn('rounded-md px-2 py-1', pay.className)}>
+                              {pay.label}
+                            </span>
+                          </div>
                         </>
                       );
                     })()}
@@ -424,6 +421,7 @@ export default function AdminOrdersPage() {
                 }}
                 order={order}
                 unpaid={Boolean(unpaidSelected)}
+                paidVia={rzpPayments.find((p) => p.status === 'captured')?.method}
                 pickupLocations={pickupLocations}
                 packageEstimate={shipEstimate?.estimatedFromProducts}
                 onFulfilled={(waybill) => {
