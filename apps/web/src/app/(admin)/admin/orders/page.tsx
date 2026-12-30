@@ -116,7 +116,7 @@ export default function AdminOrdersPage() {
   }, []);
 
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 980px)');
+    const mq = window.matchMedia('(max-width: 1023px)');
     const apply = () => setIsMobile(mq.matches);
     apply();
     mq.addEventListener('change', apply);
@@ -227,7 +227,7 @@ export default function AdminOrdersPage() {
   );
 
   return (
-    <div className="flex flex-col gap-3 pb-2 lg:h-[calc(100dvh-var(--nc-topbar-h)-var(--nc-bottomnav-h)-2rem)] lg:min-h-0">
+    <div className="flex flex-col gap-3 pb-2 lg:h-[calc(100dvh-var(--nc-topbar-h)-66px)] lg:min-h-0">
       <header className="flex flex-wrap items-center justify-between gap-3 px-0.5">
         <div>
           <h1
@@ -382,11 +382,11 @@ export default function AdminOrdersPage() {
 
         <div
           className={cn(
-            'min-h-0 overflow-hidden bg-[var(--nc-panel)] lg:col-span-3',
+            'flex min-h-0 flex-col overflow-hidden bg-[var(--nc-panel)] lg:col-span-3',
             isMobile && !mobileDetailOpen && 'hidden',
             isMobile &&
               mobileDetailOpen &&
-              'fixed inset-0 z-[140] flex flex-col bg-[var(--nc-panel)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+              'fixed inset-0 z-[140] bg-[var(--nc-panel)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
           )}
         >
           {isMobile && mobileDetailOpen ? (
@@ -415,6 +415,8 @@ export default function AdminOrdersPage() {
               </div>
             ) : order ? (
               <AdminOrderWorkspace
+                // New order, fresh screen: back to the top, packing ticks cleared.
+                key={order.id}
                 onDeleted={() => {
                   setSelected(null);
                   setMobileDetailOpen(false);
